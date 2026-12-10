@@ -1,0 +1,93 @@
+<section class="bg-white dark:bg-gray-900 p-6 sm:p-8 rounded-lg shadow-sm border border-gray-100 dark:border-gray-800 transition-colors">
+    <header class="border-b border-gray-100 dark:border-gray-800 pb-4 mb-6">
+        <h2 class="text-lg font-medium text-gray-900 dark:text-white">
+            {{ __('Profile Information') }}
+        </h2>
+
+        <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">
+            @if(Auth::user()->hasRole('Superadmin'))
+                {{ __("Update your account's profile information and email address.") }}
+            @else
+                {{ __("View your account's profile information and email address.") }}
+            @endif
+        </p>
+    </header>
+
+    @if(Auth::user()->hasRole('Superadmin'))
+        <!-- SUPERADMIN: EDITABLE FORM -->
+        <form id="send-verification" method="post" action="{{ route('verification.send') }}">
+            @csrf
+        </form>
+
+        <form method="post" action="{{ route('profile.update') }}" class="mt-6 space-y-6">
+            @csrf
+            @method('patch')
+
+            <div>
+                <x-input-label for="name" :value="__('Name')" class="dark:text-gray-300" />
+                <x-text-input id="name" name="name" type="text" class="mt-1 block w-full dark:bg-gray-800 dark:border-gray-700 dark:text-white" :value="old('name', $user->name)" required autofocus autocomplete="name" />
+                <x-input-error class="mt-2" :messages="$errors->get('name')" />
+            </div>
+
+            <div>
+                <x-input-label for="email" :value="__('Email')" class="dark:text-gray-300" />
+                <x-text-input id="email" name="email" type="email" class="mt-1 block w-full dark:bg-gray-800 dark:border-gray-700 dark:text-white" :value="old('email', $user->email)" required autocomplete="username" />
+                <x-input-error class="mt-2" :messages="$errors->get('email')" />
+
+                @if ($user instanceof \Illuminate\Contracts\Auth\MustVerifyEmail && ! $user->hasVerifiedEmail())
+                    <div>
+                        <p class="text-sm mt-2 text-gray-800 dark:text-gray-300">
+                            {{ __('Your email address is unverified.') }}
+
+                            <button form="send-verification" class="underline text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500">
+                                {{ __('Click here to re-send the verification email.') }}
+                            </button>
+                        </p>
+
+                        @if (session('status') === 'verification-link-sent')
+                            <p class="mt-2 font-medium text-sm text-green-600 dark:text-green-400">
+                                {{ __('A new verification link has been sent to your email address.') }}
+                            </p>
+                        @endif
+                    </div>
+                @endif
+            </div>
+
+            <div class="flex items-center gap-4">
+                <x-primary-button class="portal-action portal-action-primary">{{ __('Save') }}</x-primary-button>
+
+                @if (session('status') === 'profile-updated')
+                    <p
+                        x-data="{ show: true }"
+                        x-show="show"
+                        x-transition
+                        x-init="setTimeout(() => show = false, 2000)"
+                        class="text-sm text-gray-600 dark:text-gray-400"
+                    >{{ __('Saved.') }}</p>
+                @endif
+            </div>
+        </form>
+    @else
+        <!-- NON-SUPERADMIN: READ-ONLY DETAILS VIEW -->
+        <div class="space-y-6">
+            <div>
+                <span class="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Full Name</span>
+                <p class="mt-1 text-base font-semibold text-gray-900 dark:text-white">{{ $user->name }}</p>
+            </div>
+
+            <div>
+                <span class="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Email Address (Login ID)</span>
+                <p class="mt-1 text-base font-semibold text-gray-900 dark:text-white">{{ $user->email }}</p>
+            </div>
+
+            <div>
+                <span class="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Assigned Role</span>
+                <p class="mt-1">
+                    <span class="bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-900 text-xs px-2.5 py-1 rounded-full font-semibold">
+                        {{ $user->roles->pluck('name')->first() ?? 'Staff' }}
+                    </span>
+                </p>
+            </div>
+        </div>
+    @endif
+</section>

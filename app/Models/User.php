@@ -1,0 +1,77 @@
+<?php
+
+namespace App\Models;
+
+// use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Database\Factories\UserFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Notifications\Notifiable;
+use Spatie\Permission\Traits\HasRoles;
+
+#[Fillable(['name', 'email', 'password', 'academy_id', 'phone', 'qualification', 'joining_date', 'is_active', 'photo'])]
+#[Hidden(['password', 'remember_token'])]
+class User extends Authenticatable
+{
+    /** @use HasFactory<UserFactory> */
+    use HasFactory, Notifiable, HasRoles;
+
+    /**
+     * Get the attributes that should be cast.
+     *
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'email_verified_at' => 'datetime',
+            'password' => 'hashed',
+        ];
+    }
+
+    public function academy() 
+    { 
+        return $this->belongsTo(Academy::class); 
+    }
+
+    public function dashboardRoute(): string
+    {
+        return match (true) {
+            $this->hasRole('Superadmin') => 'superadmin.dashboard',
+            $this->hasRole('Principal') => 'principal.dashboard',
+            $this->hasRole('Vice Principal') => 'vc.dashboard',
+            $this->hasRole('Reception Coordinator') => 'coordinator.reception_dashboard',
+            $this->hasRole('Class Coordinator') => 'coordinator.class_dashboard',
+            $this->hasRole('Teacher') => 'teacher.dashboard',
+            default => 'dashboard',
+        };
+    }
+
+    public function assignedClasses()
+    {
+        return $this->belongsToMany(AcademicClass::class, 'academic_class_user')
+                    ->withPivot('can_view_students', 'can_mark_attendance', 'can_view_fee_reports')
+                    ->withTimestamps();
+    }
+
+    public function hasGlobalAcademicAccess()
+    {
+        return $this->hasAnyRole(['Principal', 'Vice Principal', 'Reception Coordinator']);
+    }
+
+    public function assignedSections()
+    {
+        return $this->belongsToMany(Section::class, 'section_user')
+                    ->withPivot('can_view_students', 'can_mark_attendance', 'can_manage_results')
+                    ->withTimestamps();
+    }
+
+    public function assignedSubjects()
+    {
+        return $this->belongsToMany(Subject::class, 'teacher_subject_allocations')
+                    ->withPivot('section_id', 'can_view_students', 'can_mark_attendance', 'can_send_announcements')
+                    ->withTimestamps();
+    }
+}

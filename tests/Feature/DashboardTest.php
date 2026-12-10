@@ -1,0 +1,217 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AcademicClass;
+use App\Models\Academy;
+use App\Models\AdmissionInquiry;
+use App\Models\Attendance;
+use App\Models\Section;
+use App\Models\Student;
+use App\Models\Subject;
+use App\Models\SubjectGroup;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
+use Tests\TestCase;
+
+class DashboardTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public static function roles(): array
+    {
+        return [
+            ['Superadmin', 'superadmin.dashboard', 'Platform overview'],
+            ['Principal', 'principal.dashboard', 'Academy overview'],
+            ['Vice Principal', 'vc.dashboard', 'Academic operations'],
+            ['Reception Coordinator', 'coordinator.reception_dashboard', 'Reception overview'],
+            ['Class Coordinator', 'coordinator.class_dashboard', 'My classes'],
+            ['Teacher', 'teacher.dashboard', 'Teaching overview'],
+        ];
+    }
+
+    #[DataProvider('roles')]
+    public function test_each_role_reaches_its_dashboard_through_the_login_form(string $role, string $route, string $title): void
+    {
+        $this->withoutVite();
+        $academy = $role === 'Superadmin' ? null : Academy::create(['name' => 'North Academy']);
+        $user = User::factory()->create(['academy_id' => $academy?->id]);
+        $user->assignRole(Role::findOrCreate($role));
+
+        $this->get(route('login'))->assertOk();
+        $this->post(route('login'), ['email' => $user->email, 'password' => 'password'])
+            ->assertRedirect(route($route));
+
+        $dashboard = $this->get(route($route))
+            ->assertOk()
+            ->assertSee($title)
+            ->assertSee($user->name)
+            ->assertSee('aria-current="page"', false)
+            ->assertSee(route('profile.edit'))
+            ->assertSee(route('logout'));
+
+        if ($role === 'Superadmin') {
+            $dashboard->assertSee(route('superadmin.academies.index'))
+                ->assertSee('No academies were registered in this period.');
+        } else {
+            $dashboard->assertSee($academy->name)->assertDontSee(route('superadmin.academies.index'));
+        }
+
+        $this->get(route('dashboard'))->assertRedirect(route($route));
+        $this->get(route('profile.edit'))->assertOk();
+        $this->post(route('logout'))->assertRedirect('/');
+        $this->get(route($route))->assertRedirect(route('login'));
+    }
+
+    public function test_platform_registrations_and_academy_widgets_use_their_own_scope(): void
+    {
+        $this->withoutVite();
+        $north = Academy::create(['name' => 'North Academy']);
+        $south = Academy::create(['name' => 'South Academy']);
+        [$class, $section, $group] = $this->classroom($north, 'North class');
+        [$otherClass, $otherSection, $otherGroup] = $this->classroom($south, 'South class');
+        $student = $this->student($north, $class, $section, $group, '001');
+        $other = $this->student($south, $otherClass, $otherSection, $otherGroup, '001');
+        $this->mark($student, 'Absent');
+        $this->mark($other, 'Present');
+
+        $principal = User::factory()->create(['academy_id' => $north->id]);
+        $principal->assignRole(Role::findOrCreate('Principal'));
+        $admin = User::factory()->create();
+        $admin->assignRole(Role::findOrCreate('Superadmin'));
+        $reception = User::factory()->create(['academy_id' => $north->id]);
+        $reception->assignRole(Role::findOrCreate('Reception Coordinator'));
+        $reception->givePermissionTo(Permission::findOrCreate('view inquiries'));
+
+        foreach ([$north, $south] as $academy) {
+            AdmissionInquiry::create(['academy_id' => $academy->id, 'name' => $academy->name.' Inquiry', 'phone' => '123']);
+        }
+
+        $this->actingAs($admin)->get(route('superadmin.dashboard'))
+            ->assertOk()->assertSee('North Academy')->assertSee('South Academy')
+            ->assertViewHas('metrics', fn ($metrics) => $this->metric($metrics, 'Total academies') === 2)
+            ->assertViewHas('trend', fn ($trend) => ($trend[3][5][1] ?? null) === 2);
+
+        $this->actingAs($principal)->get(route('principal.dashboard', ['academy_id' => $south->id]))
+            ->assertOk()->assertDontSee('South Academy')
+            ->assertViewHas('metrics', fn ($metrics) => $this->metric($metrics, 'Active students') === 1
+                && $this->metric($metrics, 'Classes') === 1 && $this->metric($metrics, 'Pending inquiries') === 1)
+            ->assertViewHas('trend', fn ($trend) => ($trend[3][6][1] ?? null) === 0)
+            ->assertSee('View data')
+            ->assertSee(route('settings.academy'));
+
+        $vice = User::factory()->create(['academy_id' => $north->id]);
+        $vice->assignRole(Role::findOrCreate('Vice Principal'));
+        $this->actingAs($vice)->get(route('vc.dashboard'))
+            ->assertOk()
+            ->assertViewHas('summary', fn ($summary) => $summary[1] === '0%')
+            ->assertDontSee(route('admission.create'));
+
+        $this->actingAs($reception)->get(route('coordinator.reception_dashboard'))
+            ->assertOk()->assertSee('North Academy Inquiry')->assertDontSee('South Academy Inquiry')
+            ->assertViewHas('trend', fn ($trend) => ($trend[3][6][1] ?? null) === 1)
+            ->assertDontSee(route('hr.index'))
+            ->assertSee(route('inquiries.index'));
+    }
+
+    public function test_teacher_and_coordinator_metrics_require_matching_assignments_and_pivot_rights(): void
+    {
+        $this->withoutVite();
+        $north = Academy::create(['name' => 'North Academy']);
+        $south = Academy::create(['name' => 'South Academy']);
+        [$class, $section, $group] = $this->classroom($north, 'Local class');
+        [$otherClass, $otherSection, $otherGroup] = $this->classroom($south, 'Foreign class');
+        $unassigned = Section::create(['academic_class_id' => $class->id, 'name' => 'Unassigned section']);
+        $viewOnly = Section::create(['academic_class_id' => $class->id, 'name' => 'View only']);
+        $restricted = Section::create(['academic_class_id' => $class->id, 'name' => 'No pivot rights']);
+        $otherSubjectGroup = SubjectGroup::create(['academy_id' => $north->id, 'academic_class_id' => $class->id, 'name' => 'Other subject group']);
+        $subject = Subject::create(['academy_id' => $north->id, 'name' => 'Mathematics']);
+        $foreignSubject = Subject::create(['academy_id' => $south->id, 'name' => 'Foreign subject']);
+        $group->subjects()->attach($subject);
+        $otherGroup->subjects()->attach($foreignSubject);
+
+        $this->mark($this->student($north, $class, $section, $group, '001'), 'Present');
+        $this->mark($this->student($north, $class, $section, $otherSubjectGroup, '002'), 'Absent');
+        $this->mark($this->student($north, $class, $unassigned, $group, '003'), 'Absent');
+        $this->mark($this->student($north, $class, $viewOnly, $group, '004'), 'Absent');
+        $this->mark($this->student($north, $class, $restricted, $group, '005'), 'Absent');
+        $this->mark($this->student($south, $otherClass, $otherSection, $otherGroup, '001'), 'Absent');
+
+        $teacher = User::factory()->create(['academy_id' => $north->id]);
+        $teacher->assignRole(Role::findOrCreate('Teacher'));
+        $teacher->assignedSubjects()->attach($subject, [
+            'section_id' => $section->id, 'can_view_students' => true, 'can_mark_attendance' => true,
+        ]);
+        $teacher->assignedSubjects()->attach($foreignSubject, [
+            'section_id' => $otherSection->id, 'can_view_students' => true, 'can_mark_attendance' => true,
+        ]);
+        $teacher->assignedSubjects()->attach($foreignSubject, [
+            'section_id' => $section->id, 'can_view_students' => true, 'can_mark_attendance' => true,
+        ]);
+
+        $coordinator = User::factory()->create(['academy_id' => $north->id]);
+        $coordinator->assignRole(Role::findOrCreate('Class Coordinator'));
+        foreach ([$section, $viewOnly, $restricted, $otherSection] as $assigned) {
+            $coordinator->assignedSections()->attach($assigned, [
+                'academic_class_id' => $assigned->academic_class_id,
+                'can_view_students' => $assigned->id !== $restricted->id,
+                'can_mark_attendance' => $assigned->id !== $viewOnly->id && $assigned->id !== $restricted->id,
+            ]);
+        }
+
+        $this->actingAs($teacher)->get(route('teacher.dashboard'))
+            ->assertOk()->assertSee('Mathematics')->assertDontSee('Foreign subject')
+            ->assertDontSee('Unassigned section')
+            ->assertViewHas('metrics', fn ($metrics) => $this->metric($metrics, 'Active assigned students') === 1)
+            ->assertViewHas('summary', fn ($summary) => $summary[1] === '100%');
+
+        $this->get(route('coordinator.class_dashboard'))->assertForbidden();
+        $this->get(route('coordinator.reception_dashboard'))->assertForbidden();
+        $this->get(route('principal.dashboard'))->assertForbidden();
+        $this->get(route('superadmin.dashboard'))->assertForbidden();
+
+        $this->actingAs($coordinator)->get(route('coordinator.class_dashboard'))
+            ->assertOk()->assertSee('View only')->assertDontSee('Foreign class')->assertDontSee('Unassigned section')
+            ->assertViewHas('metrics', fn ($metrics) => $this->metric($metrics, 'Active assigned students') === 3)
+            ->assertViewHas('summary', fn ($summary) => $summary[1] === '50%');
+
+        $teacher->update(['academy_id' => null]);
+        $this->actingAs($teacher->fresh())->get(route('teacher.dashboard'))
+            ->assertOk()->assertSee('No academy is linked')->assertDontSee('Mathematics');
+    }
+
+    private function classroom(Academy $academy, string $name): array
+    {
+        $class = AcademicClass::create(['academy_id' => $academy->id, 'name' => $name]);
+        $section = Section::create(['academic_class_id' => $class->id, 'name' => 'Section A']);
+        $group = SubjectGroup::create(['academy_id' => $academy->id, 'academic_class_id' => $class->id, 'name' => 'Science']);
+
+        return [$class, $section, $group];
+    }
+
+    private function student(Academy $academy, AcademicClass $class, Section $section, SubjectGroup $group, string $roll): Student
+    {
+        return Student::create([
+            'academy_id' => $academy->id, 'academic_class_id' => $class->id,
+            'section_id' => $section->id, 'subject_group_id' => $group->id, 'roll_number' => $roll,
+            'name' => 'Student '.$roll, 'father_name' => 'Parent', 'dob' => '2012-03-15',
+            'gender' => 'Male', 'mobile' => '123', 'admission_date' => today(), 'attendance_start_date' => today(),
+        ]);
+    }
+
+    private function mark(Student $student, string $status): void
+    {
+        Attendance::create([
+            'academy_id' => $student->academy_id, 'academic_class_id' => $student->academic_class_id,
+            'section_id' => $student->section_id, 'student_id' => $student->id, 'date' => today(), 'status' => $status,
+        ]);
+    }
+
+    private function metric(array $metrics, string $label): ?int
+    {
+        return array_column($metrics, 1, 0)[$label] ?? null;
+    }
+}
