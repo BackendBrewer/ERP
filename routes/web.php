@@ -35,19 +35,36 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/reception_coordinator/dashboard', [DashboardController::class, 'show'])->name('coordinator.reception_dashboard')->middleware('role:Reception Coordinator');
     Route::get('/teacher/dashboard', [DashboardController::class, 'show'])->name('teacher.dashboard')->middleware('role:Teacher');
 
-    Route::middleware(['permission:view staff'])->group(function () {
+    Route::middleware('permission:view staff')->group(function () {
         Route::get('/hr', [HRController::class, 'index'])->name('hr.index');
-        Route::post('/hr', [HRController::class, 'store'])->name('hr.store');
-        Route::get('/hr/{id}/edit', [HRController::class, 'edit'])->name('hr.edit');
-        Route::put('/hr/{id}', [HRController::class, 'update'])->name('hr.update');
-        Route::delete('/hr/{id}', [HRController::class, 'destroy'])->name('hr.destroy');
-        
-        // Rights Management
-        Route::get('/hr/staff/{id}/rights', [HRController::class, 'editRights'])->name('hr.staff.rights');
-        Route::post('/hr/staff/{id}/rights', [HRController::class, 'updateRights'])->name('hr.staff.rights.update');
-        Route::get('/hr/{id}/permissions', [HRController::class, 'permissions'])->name('hr.permissions');
-        Route::put('/hr/{id}/permissions', [HRController::class, 'updatePermissions'])->name('hr.permissions.update');
         Route::get('/hr/{id}', [HRController::class, 'show'])->name('hr.show');
+
+        Route::post('/hr', [HRController::class, 'store'])
+            ->middleware('permission:create staff')
+            ->name('hr.store');
+
+        Route::middleware('permission:edit staff')->group(function () {
+            Route::get('/hr/{id}/edit', [HRController::class, 'edit'])->name('hr.edit');
+            Route::put('/hr/{id}', [HRController::class, 'update'])->name('hr.update');
+        });
+
+        Route::delete('/hr/{id}', [HRController::class, 'destroy'])
+            ->middleware('permission:delete staff')
+            ->name('hr.destroy');
+
+        Route::middleware('permission:manage permissions')->group(function () {
+            Route::get('/hr/staff/{id}/rights', [HRController::class, 'editRights'])
+                ->name('hr.staff.rights');
+
+            Route::post('/hr/staff/{id}/rights', [HRController::class, 'updateRights'])
+                ->name('hr.staff.rights.update');
+
+            Route::get('/hr/{id}/permissions', [HRController::class, 'permissions'])
+                ->name('hr.permissions');
+
+            Route::put('/hr/{id}/permissions', [HRController::class, 'updatePermissions'])
+                ->name('hr.permissions.update');
+        });
     });
 
     // 2. Classes & Sections

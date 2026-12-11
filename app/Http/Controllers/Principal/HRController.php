@@ -5,251 +5,339 @@ namespace App\Http\Controllers\Principal;
 use App\Http\Controllers\Controller;
 use App\Models\AcademicClass;
 use App\Models\Section;
+use App\Models\Subject;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 
 class HRController extends Controller
 {
-    public function index()
-    {
-        $academyId = Auth::user()->academy_id;
-        
-        $staff = User::where('academy_id', $academyId)
-                     ->where('id', '!=', Auth::id())
-                     ->whereDoesntHave('roles', function($query) {
-                         $query->where('name', 'Principal');
-                     })
-                     ->get();
+    private const STAFF_ROLES = [
+        'Vice Principal',
+        'Reception Coordinator',
+        'Class Coordinator',
+        'Teacher',
+    ];
 
-        $roles = Role::whereIn('name', ['Vice Principal', 'Reception Coordinator', 'Class Coordinator', 'Teacher'])->get();
+    public function index(Request $request)
+    {
+        $actor = $request->user();
+        $staff = $this->staffQuery($actor)->with('roles')->get();
+        $roles = $actor->can('create staff') ? $this->assignableRoles($actor) : collect();
 
         return view('hr.index', compact('staff', 'roles'));
     }
 
-    public function show($id)
+    public function show(Request $request, $id)
     {
-        $staff = User::with(['roles', 'permissions', 'assignedSections.academicClass', 'assignedSubjects'])->findOrFail($id);
-        
-        // Teacher k subjects pivot m section_id hota hai, usko map krne k liye sab sections fetch kr lein
-        $sections = Section::with('academicClass')->get()->keyBy('id');
+        $actor = $request->user();
+        $academyId = $actor->academy_id;
+
+        $staff = $this->staffQuery($actor)->with([
+            'roles',
+            'permissions',
+            'assignedSections' => fn ($query) => $query
+                ->whereHas('academicClass', fn ($class) => $class->where('academy_id', $academyId))
+                ->with('academicClass'),
+            'assignedSubjects' => fn ($query) => $query
+                ->where('subjects.academy_id', $academyId),
+        ])->findOrFail($id);
+
+        $sections = $this->academySections($academyId)
+            ->whereKey($staff->assignedSubjects->pluck('pivot.section_id')->all())
+            ->with('academicClass')
+            ->get()
+            ->keyBy('id');
 
         return view('hr.show', compact('staff', 'sections'));
     }
 
     public function store(Request $request)
     {
-        $request->validate([
-            'name'          => 'required|string|max:255',
-            'email'         => 'required|string|email|max:255|unique:users',
-            'password'      => 'required|string|min:8',
-            'role'          => 'required|string',
-            'phone'         => 'required|string|max:20',
-            'qualification' => 'nullable|string|max:255',
-            'joining_date'  => 'nullable|date',
-            'photo' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
-        ]);
+        $actor = $request->user();
+        abort_if($actor->academy_id === null, 403);
 
-        $photoPath = null;
-        if ($request->hasFile('photo')) {
-            $photoPath = $request->file('photo')->store('staff_photos', 'public');
-        }
+        $roles = $this->assignableRoles($actor);
+        $data = $this->validateStaff($request, $roles);
+        $role = $roles->firstWhere('name', $data['role']);
 
-        // User create karte waqt academy_id lazmi deni hai
-        $staff = User::create([
-            'name'          => $request->name,
-            'email'         => $request->email,
-            'password'      => Hash::make($request->password),
-            'phone'         => $request->phone,
-            'qualification' => $request->qualification,
-            'joining_date'  => $request->joining_date,
-            'is_active'     => 1,
-            'photo'         => $photoPath,
-            'academy_id'    => Auth::user()->academy_id, // <--- YEH LINE ADD KAREIN
-        ]);
+        $photo = $request->file('photo')?->store('staff_photos', 'public');
 
-        $staff->assignRole($request->role);
+        DB::transaction(function () use ($actor, $data, $role, $photo) {
+            $staff = User::create([
+                'name' => $data['name'],
+                'email' => $data['email'],
+                'password' => Hash::make($data['password']),
+                'phone' => $data['phone'],
+                'qualification' => $data['qualification'] ?? null,
+                'joining_date' => $data['joining_date'] ?? null,
+                'is_active' => true,
+                'photo' => $photo,
+                'academy_id' => $actor->academy_id,
+            ]);
 
-        return redirect()->back()->with('success', 'Staff member added successfully!');
+            $staff->assignRole($role);
+        });
+
+        return back()->with('success', 'Staff member added successfully!');
     }
 
-    public function edit($id)
+    public function edit(Request $request, $id)
     {
-        $user = User::where('academy_id', Auth::user()->academy_id)->findOrFail($id);
-        
-        if ($user->hasRole('Principal')) {
-            abort(403, 'Aap Principal ka account edit nahi kar sakte.');
-        }
+        $actor = $request->user();
+        $user = $this->editableStaff($actor, $id);
+        $roles = $this->assignableRoles($actor);
 
-        $roles = Role::whereIn('name', ['Vice Principal', 'Reception Coordinator', 'Class Coordinator', 'Teacher'])->get();
         return view('hr.edit', compact('user', 'roles'));
     }
 
     public function update(Request $request, $id)
     {
-        // Yahan se dd($request->all()); remove kar diya gaya hai!
+        $actor = $request->user();
+        $user = $this->editableStaff($actor, $id);
+        $roles = $this->assignableRoles($actor);
+        $data = $this->validateStaff($request, $roles, $user);
+        $role = $roles->firstWhere('name', $data['role']);
 
-        $user = User::where('academy_id', Auth::user()->academy_id)->findOrFail($id);
+        $attributes = [
+            'name' => $data['name'],
+            'email' => $data['email'],
+            'phone' => $data['phone'],
+            'qualification' => $data['qualification'] ?? null,
+            'joining_date' => $data['joining_date'] ?? null,
+            'is_active' => $request->has('is_active'),
+            'photo' => $request->file('photo')?->store('staff_photos', 'public') ?? $user->photo,
+        ];
 
-        // Security Check
-        if ($user->hasRole('Principal')) {
-            abort(403, 'Aap Principal ka account update nahi kar sakte.');
-        }
-
-        if (Auth::user()->hasRole('Vice Principal') && $request->role === 'Principal') {
-            return back()->withErrors(['role' => 'Aap kisi ko Principal ka role assign nahi kar sakte.']);
-        }
-
-        // Validation (Photo ki validation add kar di gayi hai)
-        $request->validate([
-            'name'          => 'required|string|max:255',
-            'email'         => 'required|email|unique:users,email,' . $id,
-            'role'          => 'required|exists:roles,name',
-            'phone'         => 'required|string|max:20',
-            'qualification' => 'nullable|string|max:255',
-            'joining_date'  => 'nullable|date',
-            'photo'         => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048', // Max 2MB image
-        ]);
-
-        // ==== IMAGE UPLOAD LOGIC ====
-        $photoPath = $user->photo; // By default purani photo ka path rakhein
-        if ($request->hasFile('photo')) {
-            // Agar nayi photo aayi hai, tu usay 'storage/app/public/staff_photos' m save kro
-            $photoPath = $request->file('photo')->store('staff_photos', 'public');
-        }
-
-        // Saara data aur Nayi Photo Database mein Update karein
-        $user->update([
-            'name'          => $request->name,
-            'email'         => $request->email,
-            'phone'         => $request->phone,
-            'qualification' => $request->qualification,
-            'joining_date'  => $request->joining_date,
-            'is_active'     => $request->has('is_active') ? 1 : 0,
-            'photo'         => $photoPath, // <--- Nayi image database m chali gayi
-        ]);
-
-        // Agar password fill kiya hai toh update karein, warna purana hi rehne dein
         if ($request->filled('password')) {
-            $user->update(['password' => Hash::make($request->password)]);
+            $attributes['password'] = Hash::make($data['password']);
         }
 
-        // Naya role assign karein
-        $user->syncRoles([$request->role]);
+        DB::transaction(function () use ($user, $attributes, $role) {
+            $user->update($attributes);
+            $user->syncRoles([$role]);
+        });
 
-        return redirect()->route('hr.index')->with('success', 'Staff details aur photo successfully update ho gayi hain.');
+        return redirect()->route('hr.index')
+            ->with('success', 'Staff details updated successfully.');
     }
 
-    public function destroy($id)
+    public function destroy(Request $request, $id)
     {
-        $user = User::where('academy_id', Auth::user()->academy_id)->findOrFail($id);
-        
-        if ($user->hasRole('Principal')) {
-            abort(403, 'Action Not Allowed: Aap Principal ko delete nahi kar sakte.');
-        }
+        $this->editableStaff($request->user(), $id)->delete();
 
-        $user->delete();
-        return back()->with('success', 'Staff account successfully delete ho gaya hai.');
+        return back()->with('success', 'Staff account deleted successfully.');
     }
 
-    public function permissions($id)
+    public function permissions(Request $request, $id)
     {
-        $user = User::where('academy_id', Auth::user()->academy_id)->findOrFail($id);
+        $staff = $this->editableStaff($request->user(), $id);
 
-        return redirect()->route('hr.staff.rights', $user);
+        return redirect()->route('hr.staff.rights', $staff);
     }
 
     public function updatePermissions(Request $request, $id)
     {
-        $user = User::where('academy_id', Auth::user()->academy_id)->findOrFail($id);
-        
-        $user->syncPermissions($request->permissions ?? []);
+        $staff = $this->editableStaff($request->user(), $id);
+        $staff->syncPermissions($this->validatedPermissions($request));
 
-        return redirect()->route('hr.index')->with('success', $user->name . ' ki permissions successfully update ho gayi hain.');
+        return redirect()->route('hr.index')
+            ->with('success', 'Staff permissions updated successfully.');
     }
 
-    public function editRights($id)
+    public function editRights(Request $request, $id)
     {
-        $academyId = Auth::user()->academy_id;
-        $staff = User::where('academy_id', $academyId)->findOrFail($id);
-        
-        if ($staff->hasRole('Principal')) {
-            return back()->with('error', 'Super Admin (Principal) cannot be modified.');
-        }
+        $actor = $request->user();
+        $staff = $this->editableStaff($actor, $id);
+        $staff->load(['assignedSubjects', 'assignedSections']);
 
-        $roles = Role::all(); 
-        $permissions = Permission::all(); 
-        $classes = AcademicClass::where('academy_id', $academyId)->get();
+        $subjectAssignments = $staff->assignedSubjects
+            ->groupBy('pivot.section_id')
+            ->map(fn ($subjects) => $subjects->keyBy('id'));
 
-        return view('hr.rights', compact('staff', 'roles', 'permissions', 'classes'));
+        $permissions = $this->grantablePermissions($actor);
+        $classes = AcademicClass::where('academy_id', $actor->academy_id)
+            ->with([
+                'sections',
+                'subjectGroups.subjects' => fn ($query) => $query
+                    ->where('subjects.academy_id', $actor->academy_id),
+            ])
+            ->get();
+
+        return view('hr.rights', compact(
+            'staff', 'permissions', 'classes', 'subjectAssignments'
+        ));
     }
 
     public function updateRights(Request $request, $id)
     {
-        $staff = User::findOrFail($id);
+        $actor = $request->user();
+        $staff = $this->editableStaff($actor, $id);
+        $permissions = $this->validatedPermissions($request);
 
-        // 1. Direct Modules (Permissions) ko update karein (Spatie)
-        $permissions = $request->input('permissions', []);
-        $staff->syncPermissions($permissions);
+        $data = $request->validate([
+            'allocations' => ['sometimes', 'array'],
+            'allocations.*' => ['array'],
+            'allocations.*.*' => ['array:assigned,mark_attendance,send_announcements'],
+            'allocations.*.*.*' => ['boolean'],
+            'sections' => ['sometimes', 'array'],
+            'sections.*' => ['array:assigned,view_students,mark_attendance,manage_results'],
+            'sections.*.*' => ['boolean'],
+        ]);
 
-        // ==========================================
-        // 2. TEACHER LOGIC: Subject-Level Binding
-        // ==========================================
-        if ($staff->hasRole('Teacher')) {
-            
-            // Pehle is teacher ki tamam purani allocations remove kar dein (taake update easily ho sake)
-            $staff->assignedSubjects()->detach();
+        $teacher = $staff->hasRole('Teacher');
+        $submitted = $teacher ? ($data['allocations'] ?? []) : ($data['sections'] ?? []);
 
-            if ($request->has('allocations')) {
-                foreach ($request->allocations as $sectionId => $subjects) {
-                    foreach ($subjects as $subjectId => $subjectData) {
-                        
-                        // Agar subject 'assigned' wala checkbox tick hai, toh database mein entry attach karein
-                        if (isset($subjectData['assigned']) && $subjectData['assigned'] == '1') {
+        $sections = $this->academySections($actor->academy_id)
+            ->whereKey(array_keys($submitted))
+            ->get()
+            ->keyBy('id');
+
+        if (array_diff(array_keys($submitted), $sections->keys()->all()) !== []) {
+            throw ValidationException::withMessages([
+                'assignments' => 'Select sections that belong to your academy.',
+            ]);
+        }
+
+        if ($teacher) {
+            $subjectIds = collect($submitted)
+                ->flatMap(fn ($subjects) => array_keys($subjects))
+                ->unique();
+
+            $validIds = Subject::where('academy_id', $actor->academy_id)
+                ->whereKey($subjectIds->all())
+                ->pluck('id');
+
+            if ($subjectIds->diff($validIds)->isNotEmpty()) {
+                throw ValidationException::withMessages([
+                    'assignments' => 'Select subjects that belong to your academy.',
+                ]);
+            }
+        }
+
+        DB::transaction(function () use ($staff, $permissions, $teacher, $submitted, $sections) {
+            $staff->syncPermissions($permissions);
+
+            if ($teacher) {
+                $staff->assignedSubjects()->detach();
+
+                foreach ($submitted as $sectionId => $subjects) {
+                    foreach ($subjects as $subjectId => $rights) {
+                        if ($rights['assigned'] ?? false) {
                             $staff->assignedSubjects()->attach($subjectId, [
-                                'section_id'             => $sectionId,
-                                'can_view_students'      => 1, // By default allow
-                                'can_mark_attendance'    => isset($subjectData['mark_attendance']) ? 1 : 0,
-                                'can_send_announcements' => isset($subjectData['send_announcements']) ? 1 : 0,
+                                'section_id' => $sectionId,
+                                'can_view_students' => true,
+                                'can_mark_attendance' => $rights['mark_attendance'] ?? false,
+                                'can_send_announcements' => $rights['send_announcements'] ?? false,
                             ]);
                         }
                     }
                 }
+
+                return;
             }
-        } 
-        // ==========================================
-        // 3. COORDINATOR LOGIC: Section-Level Binding
-        // ==========================================
-        else {
-            $sectionSyncData = [];
-            
-            if ($request->has('sections')) {
-                foreach ($request->sections as $sectionId => $sectionData) {
-                    
-                    // Agar 'assigned' ka checkbox tick hai, tabhi prepare karein
-                    if (isset($sectionData['assigned']) && $sectionData['assigned'] == '1') {
-                        
-                        $section = Section::find($sectionId);
-                        
-                        if ($section) {
-                            $sectionSyncData[$sectionId] = [
-                                'academic_class_id'   => $section->academic_class_id,
-                                'can_view_students'   => isset($sectionData['view_students']) ? 1 : 0,
-                                'can_mark_attendance' => isset($sectionData['mark_attendance']) ? 1 : 0,
-                                'can_manage_results'  => isset($sectionData['manage_results']) ? 1 : 0,
-                            ];
-                        }
-                    }
+
+            $sectionAssignments = [];
+
+            foreach ($submitted as $sectionId => $rights) {
+                if ($rights['assigned'] ?? false) {
+                    $sectionAssignments[$sectionId] = [
+                        'academic_class_id' => $sections[$sectionId]->academic_class_id,
+                        'can_view_students' => $rights['view_students'] ?? false,
+                        'can_mark_attendance' => $rights['mark_attendance'] ?? false,
+                        'can_manage_results' => $rights['manage_results'] ?? false,
+                    ];
                 }
             }
-            
-            // Sync method automatically purane wale hata kar naye add kar dega
-            $staff->assignedSections()->sync($sectionSyncData);
+
+            $staff->assignedSections()->sync($sectionAssignments);
+        });
+
+        return back()->with('success', 'Staff rights and assignments updated successfully.');
+    }
+
+    private function staffQuery(User $actor): Builder
+    {
+        abort_if($actor->academy_id === null, 403);
+
+        return User::query()
+            ->where('academy_id', $actor->academy_id)
+            ->whereKeyNot($actor->id)
+            ->whereDoesntHave('roles', fn (Builder $query) => $query
+                ->whereIn('name', ['Principal', 'Superadmin']));
+    }
+
+    private function editableStaff(User $actor, $id): User
+    {
+        $staff = $this->staffQuery($actor)
+            ->with(['roles.permissions', 'permissions'])
+            ->findOrFail($id);
+
+        abort_unless(
+            $staff->getAllPermissions()->every(fn ($permission) => $actor->can($permission->name)),
+            403
+        );
+
+        return $staff;
+    }
+
+    private function academySections(int $academyId): Builder
+    {
+        return Section::query()
+            ->whereHas('academicClass', fn (Builder $query) => $query->where('academy_id', $academyId));
+    }
+
+    private function assignableRoles(User $actor): Collection
+    {
+        return Role::where('guard_name', 'web')
+            ->whereIn('name', self::STAFF_ROLES)
+            ->with('permissions')
+            ->get()
+            ->filter(fn ($role) => $role->permissions
+                ->every(fn ($permission) => $actor->can($permission->name)));
+    }
+
+    private function grantablePermissions(User $actor): Collection
+    {
+        return Permission::where('guard_name', 'web')
+            ->get()
+            ->filter(fn ($permission) => $actor->can($permission->name));
+    }
+
+    private function validatedPermissions(Request $request): array
+    {
+        $allowed = $this->grantablePermissions($request->user())->pluck('name')->all();
+
+        return $request->validate([
+            'permissions' => ['sometimes', 'array', 'list'],
+            'permissions.*' => ['string', 'distinct', Rule::in($allowed)],
+        ])['permissions'] ?? [];
+    }
+
+    private function validateStaff(Request $request, Collection $roles, ?User $user = null): array
+    {
+        $email = Rule::unique('users', 'email');
+
+        if ($user !== null) {
+            $email->ignore($user);
         }
 
-        return redirect()->back()->with('success', 'Advanced rights and assignments updated successfully!');
+        return $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'email' => ['required', 'string', 'email', 'max:255', $email],
+            'password' => [$user === null ? 'required' : 'nullable', 'string', 'min:8'],
+            'role' => ['required', 'string', Rule::in($roles->pluck('name')->all())],
+            'phone' => ['required', 'string', 'max:20'],
+            'qualification' => ['nullable', 'string', 'max:255'],
+            'joining_date' => ['nullable', 'date'],
+            'photo' => ['nullable', 'image', 'mimes:jpeg,png,jpg,gif', 'max:2048'],
+        ]);
     }
 }
