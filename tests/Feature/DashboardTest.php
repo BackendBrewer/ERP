@@ -262,6 +262,130 @@ class DashboardTest extends TestCase
         $this->post(route('teacher.announcements.store'), ['assignment' => $english, ...$announcement])->assertForbidden();
     }
 
+    public function test_coordinator_roster_and_attendance_follow_separate_section_grants(): void
+    {
+        $this->withoutVite();
+        $academy = Academy::create(['name' => 'North Academy']);
+        [$class, $viewSection, $group] = $this->classroom($academy, 'Year 8');
+        $markSection = Section::create(['academic_class_id' => $class->id, 'name' => 'Section B']);
+        $viewerStudent = $this->student($academy, $class, $viewSection, $group, '201');
+        $attendanceStudent = $this->student($academy, $class, $markSection, $group, '202');
+        $coordinator = User::factory()->create(['academy_id' => $academy->id]);
+        $coordinator->assignRole(Role::findOrCreate('Class Coordinator'));
+        $principal = User::factory()->create(['academy_id' => $academy->id]);
+        $principal->assignRole(Role::findOrCreate('Principal'));
+        $rights = route('hr.staff.rights.update', $coordinator);
+        $roster = route('coordinator.students.index');
+        $attendance = route('coordinator.attendance.index');
+
+        $this->actingAs($coordinator)->get(route('coordinator.class_dashboard'))->assertOk()
+            ->assertDontSee($roster)->assertDontSee($attendance);
+        $this->get($roster)->assertForbidden();
+        $this->get($attendance)->assertForbidden();
+
+        $this->actingAs($principal)->post($rights, ['sections' => [
+            $viewSection->id => ['assigned' => '1', 'view_students' => '1'],
+            $markSection->id => ['assigned' => '1', 'mark_attendance' => '1'],
+        ]])->assertSessionHasNoErrors();
+        $assignments = DB::table('section_user')->where('user_id', $coordinator->id)->pluck('id', 'section_id');
+        $date = today()->toDateString();
+
+        $this->actingAs($coordinator)->get(route('coordinator.class_dashboard'))->assertOk()
+            ->assertSee('Quick actions')->assertSee($roster)->assertSee($attendance);
+        $this->get($roster)->assertOk()->assertSee($viewerStudent->name)->assertDontSee($attendanceStudent->name);
+        $this->get($attendance)->assertOk()->assertSee($attendanceStudent->name)->assertDontSee($viewerStudent->name);
+        $this->get($roster.'?assignment='.$assignments[$markSection->id])->assertForbidden();
+        $this->get($attendance.'?assignment='.$assignments[$viewSection->id])->assertForbidden();
+        $this->post(route('coordinator.attendance.store'), [
+            'assignment' => $assignments[$viewSection->id], 'date' => $date, 'attendance' => [$viewerStudent->id => 'Present'],
+        ])->assertForbidden();
+        $this->post(route('coordinator.attendance.store'), [
+            'assignment' => $assignments[$markSection->id], 'date' => $date, 'attendance' => [$viewerStudent->id => 'Present'],
+        ])->assertForbidden();
+
+        foreach (['Present', 'Late'] as $status) {
+            $this->post(route('coordinator.attendance.store'), [
+                'assignment' => $assignments[$markSection->id], 'date' => $date, 'attendance' => [$attendanceStudent->id => $status],
+            ])->assertRedirect(route('coordinator.attendance.index', ['assignment' => $assignments[$markSection->id], 'date' => $date]));
+        }
+        $this->assertDatabaseCount('attendances', 1);
+        $this->assertDatabaseHas('attendances', [
+            'student_id' => $attendanceStudent->id, 'section_id' => $markSection->id,
+            'status' => 'Late', 'marked_by' => $coordinator->id,
+        ]);
+
+        $this->actingAs($principal)->post($rights)->assertSessionHasNoErrors();
+        $this->actingAs($coordinator)->get(route('coordinator.class_dashboard'))->assertOk()
+            ->assertDontSee($roster)->assertDontSee($attendance);
+        $this->post(route('coordinator.attendance.store'), [
+            'assignment' => $assignments[$markSection->id], 'date' => $date, 'attendance' => [$attendanceStudent->id => 'Absent'],
+        ])->assertForbidden();
+    }
+
+    public function test_exam_marks_proofreading_publishing_and_reception_reports_follow_role_and_section(): void
+    {
+        $this->withoutVite();
+        $academy = Academy::create(['name' => 'North Academy']);
+        [$class, $section, $group] = $this->classroom($academy, 'Year 8');
+        $otherSection = Section::create(['academic_class_id' => $class->id, 'name' => 'Section B']);
+        $subject = Subject::create(['academy_id' => $academy->id, 'name' => 'Mathematics']);
+        $group->subjects()->attach($subject);
+        $student = $this->student($academy, $class, $section, $group, '301');
+        $absent = $this->student($academy, $class, $section, $group, '302');
+        $other = $this->student($academy, $class, $otherSection, $group, '303');
+        $this->mark($student, 'Present');
+        $this->mark($absent, 'Absent');
+        $principal = User::factory()->create(['academy_id' => $academy->id]);
+        $principal->assignRole(Role::findOrCreate('Principal'));
+        $coordinator = User::factory()->create(['academy_id' => $academy->id]);
+        $coordinator->assignRole(Role::findOrCreate('Class Coordinator'));
+        $reception = User::factory()->create(['academy_id' => $academy->id]);
+        $reception->assignRole(Role::findOrCreate('Reception Coordinator'));
+        $index = route('examinations.index');
+
+        $this->actingAs($coordinator)->get(route('coordinator.class_dashboard'))->assertOk()->assertDontSee($index);
+        $this->get($index)->assertForbidden();
+        $this->actingAs($principal)->get(route('principal.dashboard'))->assertOk()->assertSee($index);
+        $this->post(route('hr.staff.rights.update', $coordinator), ['sections' => [
+            $section->id => ['assigned' => '1', 'manage_results' => '1'],
+        ]])->assertSessionHasNoErrors();
+
+        $this->actingAs($coordinator)->get(route('coordinator.class_dashboard'))->assertOk()->assertSee($index);
+        $examData = ['name' => 'Midterm', 'exam_date' => today()->toDateString()];
+        $this->post(route('examinations.store'), [...$examData, 'section_id' => $otherSection->id])->assertForbidden();
+        $this->post(route('examinations.store'), [...$examData, 'section_id' => $section->id])->assertRedirect();
+        $exam = DB::table('examinations')->sole()->id;
+        $show = route('examinations.show', $exam);
+        $print = route('examinations.print', $exam);
+        $publish = route('examinations.publish', $exam);
+        $this->post(route('examinations.papers.store', $exam), ['subject_id' => $subject->id, 'max_marks' => 50])->assertRedirect($show);
+        $paper = DB::table('examination_papers')->sole()->id;
+        $marks = route('examinations.marks.update', [$exam, $paper]);
+        $this->get($show)->assertOk()->assertSee('Mathematics')->assertSee($student->name)->assertDontSee($other->name);
+        $this->from($print)->post($publish)->assertRedirect($print)->assertSessionHasErrors('results');
+        $this->from($show)->put($marks, ['marks' => [$student->id => '51']])->assertSessionHasErrors('marks');
+        $this->put($marks, ['marks' => [$other->id => '40']])->assertForbidden();
+        $this->put($marks, ['marks' => [$student->id => '42.50', $absent->id => 'A']])->assertRedirect($show);
+        $this->get($print)->assertOk()->assertSee('Draft for proofreading')->assertSee('85.00%')->assertSee('Absent');
+
+        $this->actingAs($reception)->get(route('coordinator.reception_dashboard'))->assertOk()->assertSee($index);
+        $this->get($index)->assertOk()->assertDontSee('Midterm');
+        $this->get($print)->assertNotFound();
+        $this->post($publish)->assertForbidden();
+        $this->actingAs($coordinator)->post($publish)->assertRedirect($show);
+        $this->put($marks, ['marks' => [$student->id => '40']])->assertStatus(409);
+
+        $this->actingAs($reception)->get($show)->assertOk()->assertSee('Midterm')->assertDontSee('Save Marks');
+        $this->get($print)->assertOk()->assertSee('Published Result Sheet')->assertSee('85.00%')->assertDontSee('Publish Results');
+        $this->get(route('attendance.report', ['section' => $section->id]))->assertOk()
+            ->assertSee($student->name)->assertSee($absent->name)->assertDontSee($other->name);
+        $this->get(route('attendance.report', ['section' => $section->id, 'filter' => 'absent']))->assertOk()
+            ->assertSee('erp-module-page')->assertSee($absent->name)->assertDontSee($student->name);
+        $this->get(route('attendance.report', ['section' => $section->id, 'filter' => 'absent', 'print' => 1]))->assertOk()
+            ->assertSee('A4 landscape')->assertSee($absent->name)->assertDontSee($student->name)->assertDontSee('erp-module-page');
+        $this->post(route('attendance.store'))->assertForbidden();
+    }
+
     private function classroom(Academy $academy, string $name): array
     {
         $class = AcademicClass::create(['academy_id' => $academy->id, 'name' => $name]);

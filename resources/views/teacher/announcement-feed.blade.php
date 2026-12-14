@@ -3,7 +3,7 @@
         <h1 class="portal-heading">Class Announcements</h1>
     </x-slot>
 
-    @include('teacher.partials.feedback')
+    <x-assignment-feedback />
 
     <ul class="max-w-4xl space-y-4">
         @forelse($announcements as $announcement)

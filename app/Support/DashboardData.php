@@ -270,12 +270,7 @@ class DashboardData
             return TeachingAssignments::for($user);
         }
 
-        return DB::table('section_user as assignment')
-            ->join('sections', 'sections.id', '=', 'assignment.section_id')
-            ->join('academic_classes as classes', 'classes.id', '=', 'sections.academic_class_id')
-            ->where('assignment.user_id', $user->id)
-            ->where('classes.academy_id', $user->academy_id)
-            ->whereColumn('assignment.academic_class_id', 'classes.id');
+        return SectionAssignments::for($user);
     }
 
     private function assignedStudents(Query $assignments, bool $teacher): Query

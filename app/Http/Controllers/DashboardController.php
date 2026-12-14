@@ -25,10 +25,14 @@ class DashboardController extends Controller
         $navigation = PortalNavigation::for($user);
         $dashboard = $data->forRoute($user, $route);
 
-        if ($route === 'teacher.dashboard') {
-            $dashboard['shortcuts'] = array_column(array_filter($navigation, fn ($item) => in_array($item[0], [
-                'teacher.attendance.index', 'teacher.announcements.index',
-            ], true)), 0);
+        $assignedActions = match ($route) {
+            'teacher.dashboard' => ['teacher.attendance.index', 'teacher.announcements.index'],
+            'coordinator.class_dashboard' => ['coordinator.students.index', 'coordinator.attendance.index', 'examinations.index', 'attendance.report'],
+            'principal.dashboard', 'vc.dashboard', 'coordinator.reception_dashboard' => ['examinations.index', 'attendance.report'],
+            default => [],
+        };
+        if ($assignedActions) {
+            $dashboard['shortcuts'] = array_unique([...$dashboard['shortcuts'], ...array_intersect($assignedActions, array_column($navigation, 0))]);
         }
 
         return view('dashboard', [

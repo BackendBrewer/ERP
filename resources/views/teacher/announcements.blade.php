@@ -6,7 +6,7 @@
         </div>
     </x-slot>
 
-    @include('teacher.partials.feedback')
+    <x-assignment-feedback />
 
     <form method="POST" action="{{ route('teacher.announcements.store') }}" class="portal-panel max-w-3xl space-y-5 p-6">
         @csrf

@@ -3,14 +3,14 @@
         <h1 class="portal-heading">Mark Attendance</h1>
     </x-slot>
 
-    @include('teacher.partials.feedback')
+    <x-assignment-feedback />
 
-    <form method="GET" action="{{ route('teacher.attendance.index') }}" class="portal-panel mb-5 flex flex-wrap items-end gap-4 p-6">
+    <form method="GET" action="{{ route($routePrefix.'.index') }}" class="portal-panel mb-5 flex flex-wrap items-end gap-4 p-6">
         <label class="min-w-0 flex-1 text-sm font-medium">
-            Class, section and subject
+            {{ isset($assignment->subject_id) ? 'Class, section and subject' : 'Class and section' }}
             <select name="assignment" class="mt-1 block w-full">
                 @foreach($assignments as $option)
-                    <option value="{{ $option->id }}" @selected($option->id === $assignment->id)>{{ $option->class_name }} · {{ $option->section_name }} · {{ $option->subject_name }}</option>
+                    <option value="{{ $option->id }}" @selected($option->id === $assignment->id)>{{ $option->class_name }} · {{ $option->section_name }}@isset($option->subject_name) · {{ $option->subject_name }}@endisset</option>
                 @endforeach
             </select>
         </label>
@@ -23,14 +23,14 @@
 
     <section class="portal-panel p-6" aria-labelledby="roster-title">
         <div class="portal-toolbar mb-4">
-            <h2 id="roster-title" class="text-lg font-semibold">{{ $assignment->class_name }} · {{ $assignment->section_name }} · {{ $assignment->subject_name }}</h2>
+            <h2 id="roster-title" class="text-lg font-semibold">{{ $assignment->class_name }} · {{ $assignment->section_name }}@isset($assignment->subject_name) · {{ $assignment->subject_name }}@endisset</h2>
             <span class="text-sm text-gray-400">{{ $date }}</span>
         </div>
 
         @if($students->isEmpty())
-            <p class="text-sm text-gray-400">No active students are enrolled in this subject and section.</p>
+            <p class="text-sm text-gray-400">{{ isset($assignment->subject_id) ? 'No active students are enrolled in this subject and section.' : 'No active students are enrolled in this section.' }}</p>
         @else
-            <form method="POST" action="{{ route('teacher.attendance.store') }}">
+            <form method="POST" action="{{ route($routePrefix.'.store') }}">
                 @csrf
                 <input type="hidden" name="assignment" value="{{ $assignment->id }}">
                 <input type="hidden" name="date" value="{{ $date }}">

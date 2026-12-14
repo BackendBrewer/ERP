@@ -65,6 +65,24 @@ class PortalNavigation
             $items[] = ['announcements.index', 'Class Announcements', 'message', 'announcements.index'];
         }
 
+        if ($user->hasRole('Class Coordinator')) {
+            $assignments = SectionAssignments::for($user);
+            if ((clone $assignments)->where('assignment.can_view_students', true)->exists()) {
+                $items[] = ['coordinator.students.index', 'View Students', 'students', 'coordinator.students.*'];
+            }
+            if ((clone $assignments)->where('assignment.can_mark_attendance', true)->exists()) {
+                $items[] = ['coordinator.attendance.index', 'Mark Attendance', 'check', 'coordinator.attendance.*'];
+            }
+        }
+
+        $reception = $user->hasRole('Reception Coordinator');
+        if ($leadership || $reception || ExaminationAccess::sections($user)->exists()) {
+            $items[] = ['examinations.index', $reception && ! $leadership ? 'Published Results' : 'Examinations', 'book', 'examinations.*'];
+        }
+        if ($leadership || $reception || ExaminationAccess::sections($user, 'can_mark_attendance')->exists()) {
+            $items[] = ['attendance.report', 'Attendance Reports', 'calendar', 'attendance.report'];
+        }
+
         return $items;
     }
 }

@@ -1,8 +1,12 @@
 <?php
 
 use App\Http\Controllers\AcademyController;
+use App\Http\Controllers\AssignedAttendanceController;
+use App\Http\Controllers\AttendanceReportController;
 use App\Http\Controllers\ClassAnnouncementController;
+use App\Http\Controllers\CoordinatorStudentController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\ExaminationController;
 use App\Http\Controllers\Principal\AdmissionController;
 use App\Http\Controllers\Principal\ClassController;
 use App\Http\Controllers\Principal\HRController;
@@ -38,12 +42,28 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/reception_coordinator/dashboard', [DashboardController::class, 'show'])->name('coordinator.reception_dashboard')->middleware('role:Reception Coordinator');
     Route::get('/teacher/dashboard', [DashboardController::class, 'show'])->name('teacher.dashboard')->middleware('role:Teacher');
     Route::get('/announcements', [ClassAnnouncementController::class, 'index'])->name('announcements.index');
+    Route::get('/attendance/reports', [AttendanceReportController::class, 'index'])->name('attendance.report');
+    Route::prefix('examinations')->name('examinations.')->group(function () {
+        Route::get('/', [ExaminationController::class, 'index'])->name('index');
+        Route::post('/', [ExaminationController::class, 'store'])->name('store');
+        Route::get('/{exam}', [ExaminationController::class, 'show'])->whereNumber('exam')->name('show');
+        Route::get('/{exam}/print', [ExaminationController::class, 'print'])->whereNumber('exam')->name('print');
+        Route::post('/{exam}/papers', [ExaminationController::class, 'addPaper'])->whereNumber('exam')->name('papers.store');
+        Route::put('/{exam}/papers/{paper}', [ExaminationController::class, 'saveMarks'])->whereNumber(['exam', 'paper'])->name('marks.update');
+        Route::post('/{exam}/publish', [ExaminationController::class, 'publish'])->whereNumber('exam')->name('publish');
+    });
 
     Route::middleware('role:Teacher')->prefix('teacher')->name('teacher.')->group(function () {
-        Route::get('/attendance', [TeacherActionController::class, 'attendance'])->name('attendance.index');
-        Route::post('/attendance', [TeacherActionController::class, 'saveAttendance'])->name('attendance.store');
+        Route::get('/attendance', [AssignedAttendanceController::class, 'index'])->name('attendance.index');
+        Route::post('/attendance', [AssignedAttendanceController::class, 'store'])->name('attendance.store');
         Route::get('/announcements', [TeacherActionController::class, 'announcements'])->name('announcements.index');
         Route::post('/announcements', [TeacherActionController::class, 'publishAnnouncement'])->name('announcements.store');
+    });
+
+    Route::middleware('role:Class Coordinator')->prefix('class_coordinator')->name('coordinator.')->group(function () {
+        Route::get('/students', [CoordinatorStudentController::class, 'index'])->name('students.index');
+        Route::get('/attendance', [AssignedAttendanceController::class, 'index'])->name('attendance.index');
+        Route::post('/attendance', [AssignedAttendanceController::class, 'store'])->name('attendance.store');
     });
 
     Route::middleware('permission:view staff')->group(function () {
