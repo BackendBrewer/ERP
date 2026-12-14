@@ -22,11 +22,19 @@ class DashboardController extends Controller
         $user = $request->user();
         $route = $request->route()->getName();
         $user->loadMissing('academy:id,name,logo');
+        $navigation = PortalNavigation::for($user);
+        $dashboard = $data->forRoute($user, $route);
+
+        if ($route === 'teacher.dashboard') {
+            $dashboard['shortcuts'] = array_column(array_filter($navigation, fn ($item) => in_array($item[0], [
+                'teacher.attendance.index', 'teacher.announcements.index',
+            ], true)), 0);
+        }
 
         return view('dashboard', [
-            ...$data->forRoute($user, $route),
+            ...$dashboard,
             'user' => $user,
-            'navigation' => PortalNavigation::for($user),
+            'navigation' => $navigation,
         ]);
     }
 }

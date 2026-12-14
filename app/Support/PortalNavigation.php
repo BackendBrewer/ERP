@@ -40,7 +40,7 @@ class PortalNavigation
 
         $leadership = $user->hasAnyRole(['Principal', 'Vice Principal']);
 
-        if ($leadership || $user->can('manage attendance')) {
+        if ($user->canManageAcademyAttendance()) {
             $items[] = ['attendance.students', 'Mark Attendance', 'check', 'attendance.students'];
             $items[] = ['attendance.proofread', 'Proofread Absent SMS', 'message', 'attendance.proofread'];
             $items[] = ['leaves.index', 'Manage Leaves', 'calendar', 'leaves.*'];
@@ -48,6 +48,21 @@ class PortalNavigation
 
         if ($leadership) {
             $items[] = ['settings.academy', 'Settings', 'gear', 'settings.academy'];
+        }
+
+        if ($user->hasRole('Teacher')) {
+            $assignments = TeachingAssignments::for($user);
+            if ((clone $assignments)->where('assignment.can_mark_attendance', true)->exists()) {
+                $items[] = ['teacher.attendance.index', 'Mark Attendance', 'check', 'teacher.attendance.*'];
+            }
+            if ((clone $assignments)->where('assignment.can_send_announcements', true)->exists()) {
+                $items[] = ['teacher.announcements.index', 'Publish Announcements', 'inbox', 'teacher.announcements.*'];
+            }
+            if ($assignments->exists()) {
+                $items[] = ['announcements.index', 'Class Announcements', 'message', 'announcements.index'];
+            }
+        } elseif ($leadership) {
+            $items[] = ['announcements.index', 'Class Announcements', 'message', 'announcements.index'];
         }
 
         return $items;

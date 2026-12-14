@@ -56,6 +56,14 @@ class User extends Authenticatable
             || $this->hasRole('Superadmin');
     }
 
+    public function canManageAcademyAttendance(): bool
+    {
+        return $this->academy_id !== null && (
+            $this->hasAnyRole(['Principal', 'Vice Principal'])
+            || (! $this->hasRole('Teacher') && $this->can('manage attendance'))
+        );
+    }
+
     public function assignedClasses()
     {
         return $this->belongsToMany(AcademicClass::class, 'academic_class_user')

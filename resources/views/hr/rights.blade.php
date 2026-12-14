@@ -6,6 +6,17 @@
                 {{ session('success') }}
             </div>
         @endif
+        @if($errors->any())
+            <ul role="alert" class="mb-6 list-disc rounded-lg border border-red-200 bg-red-50 py-3 pl-8 pr-4 text-sm text-red-600">
+                @foreach($errors->all() as $error)
+                    <li>{{ $error }}</li>
+                @endforeach
+            </ul>
+        @endif
+
+        @php
+            $hasOldRights = session()->hasOldInput();
+        @endphp
 
         <div class="portal-panel p-8 transition-colors">
             <div class="portal-toolbar border-b border-gray-100 dark:border-gray-800 pb-4 mb-6">
@@ -34,7 +45,7 @@
                                 @foreach($permissions ?? [] as $permission)
                                     <label class="flex items-center space-x-3 cursor-pointer p-1.5 hover:bg-gray-100 dark:hover:bg-gray-800 rounded transition">
                                         <input type="checkbox" name="permissions[]" value="{{ $permission->name }}"
-                                            {{ $staff->hasDirectPermission($permission->name) ? 'checked' : '' }} 
+                                            @checked($hasOldRights ? in_array($permission->name, (array) old('permissions', []), true) : $staff->hasDirectPermission($permission->name))
                                             class="form-checkbox h-4 w-4 text-blue-600 rounded border-gray-300 dark:border-gray-700 dark:bg-gray-800 focus:ring-blue-500">
                                         <span class="text-sm font-medium text-gray-700 dark:text-gray-300 capitalize">{{ str_replace('_', ' ', $permission->name) }}</span>
                                     </label>
@@ -44,7 +55,7 @@
                     </div>
 
                     <!-- RIGHT COLUMN: Granular Section/Subject Allocation (Hidden for Top Roles) -->
-                    @if(!$staff->hasAnyRole(['Principal', 'Vice Principal', 'Reception Coordinator']))
+                    @if(!$staff->hasGlobalAcademicAccess())
                     <div class="lg:col-span-8">
                         <div class="bg-blue-50 dark:bg-blue-950/30 p-6 rounded border border-blue-100 dark:border-blue-900/50">
                             <div class="mb-6 border-b border-blue-200 dark:border-blue-900 pb-2">
@@ -62,7 +73,7 @@
 
                                             <div class="space-y-4 pl-2">
                                                 @foreach($class->sections ?? [] as $section)
-                                                    <div class="border-l-2 border-indigo-200 dark:border-indigo-800 pl-4 py-2">
+                                                    <div class="border-l-2 border-indigo-200 dark:border-indigo-800 pl-4 py-2" @if(!$staff->hasRole('Teacher')) data-rights-assignment @endif>
                                                         
                                                         @if($staff->hasRole('Teacher'))
                                                             <!-- ========================================= -->
@@ -72,32 +83,34 @@
                                                             <div class="grid grid-cols-1 gap-3 pl-4">
                                                                 @forelse($class->subjects ?? [] as $subject)
                                                                     @php
-                                                                        $isSubjectAssigned = $staff->assignedSubjects()->wherePivot('section_id', $section->id)->where('subject_id', $subject->id)->exists();
-                                                                        $pivotData = $isSubjectAssigned ? $staff->assignedSubjects()->wherePivot('section_id', $section->id)->where('subject_id', $subject->id)->first()->pivot : null;
+                                                                        $pivotData = ($subjectAssignments[$section->id][$subject->id] ?? null)?->pivot;
+                                                                        $field = "allocations.{$section->id}.{$subject->id}";
+                                                                        $isSubjectAssigned = $hasOldRights ? (bool) old($field.'.assigned') : $pivotData !== null;
                                                                     @endphp
 
-                                                                    <div class="portal-inset p-3 rounded border border-gray-200 dark:border-gray-700">
+                                                                    <div class="portal-inset p-3 rounded border border-gray-200 dark:border-gray-700" data-rights-assignment>
                                                                         <label class="flex items-center space-x-3 cursor-pointer mb-2 border-b border-gray-100 dark:border-gray-700 pb-2">
                                                                             <input type="checkbox" name="allocations[{{ $section->id }}][{{ $subject->id }}][assigned]" value="1"
-                                                                                {{ $isSubjectAssigned ? 'checked' : '' }} 
-                                                                                class="subject-assign-toggle form-checkbox h-4 w-4 text-indigo-600 rounded focus:ring-indigo-500">
+                                                                                @checked($isSubjectAssigned) data-rights-toggle
+                                                                                class="form-checkbox h-4 w-4 text-indigo-600 rounded focus:ring-indigo-500">
                                                                             <span class="text-sm font-semibold text-gray-800 dark:text-gray-300">Subject: {{ $subject->name }}</span>
                                                                         </label>
 
-                                                                        <div class="flex space-x-4 pl-7 subject-granular-options {{ $isSubjectAssigned ? '' : 'opacity-40 pointer-events-none' }}">
+                                                                        <fieldset data-rights-options @disabled(!$isSubjectAssigned) class="flex flex-wrap gap-4 pl-7 disabled:opacity-40">
+                                                                            <legend class="sr-only">Permissions for {{ $subject->name }}</legend>
                                                                             <label class="flex items-center space-x-2 cursor-pointer">
                                                                                 <input type="checkbox" name="allocations[{{ $section->id }}][{{ $subject->id }}][mark_attendance]" value="1"
-                                                                                    {{ ($pivotData && $pivotData->can_mark_attendance) ? 'checked' : '' }}
+                                                                                    @checked($isSubjectAssigned && ($hasOldRights ? old($field.'.mark_attendance') : $pivotData?->can_mark_attendance))
                                                                                     class="form-checkbox h-3.5 w-3.5 text-green-600 rounded border-gray-300 dark:border-gray-600 dark:bg-gray-700">
                                                                                 <span class="text-xs font-medium text-gray-600 dark:text-gray-400">Attendance</span>
                                                                             </label>
                                                                             <label class="flex items-center space-x-2 cursor-pointer">
                                                                                 <input type="checkbox" name="allocations[{{ $section->id }}][{{ $subject->id }}][send_announcements]" value="1"
-                                                                                    {{ ($pivotData && $pivotData->can_send_announcements) ? 'checked' : '' }}
+                                                                                    @checked($isSubjectAssigned && ($hasOldRights ? old($field.'.send_announcements') : $pivotData?->can_send_announcements))
                                                                                     class="form-checkbox h-3.5 w-3.5 text-blue-600 rounded border-gray-300 dark:border-gray-600 dark:bg-gray-700">
                                                                                 <span class="text-xs font-medium text-gray-600 dark:text-gray-400">Announcements</span>
                                                                             </label>
-                                                                        </div>
+                                                                        </fieldset>
                                                                     </div>
                                                                 @empty
                                                                     <p class="text-xs text-gray-500 italic">No subjects available in this section.</p>
@@ -108,37 +121,39 @@
                                                             <!-- COORDINATOR BLOCK: SECTION LEVEL BINDING  -->
                                                             <!-- ========================================= -->
                                                             @php
-                                                                $isAssigned = $staff->assignedSections->contains($section->id);
-                                                                $pivotData = $isAssigned ? $staff->assignedSections->where('id', $section->id)->first()->pivot : null;
+                                                                $pivotData = $staff->assignedSections->find($section->id)?->pivot;
+                                                                $field = "sections.{$section->id}";
+                                                                $isAssigned = $hasOldRights ? (bool) old($field.'.assigned') : $pivotData !== null;
                                                             @endphp
 
                                                             <label class="flex items-center space-x-3 cursor-pointer mb-2">
                                                                 <input type="checkbox" name="sections[{{ $section->id }}][assigned]" value="1"
-                                                                    {{ $isAssigned ? 'checked' : '' }} 
-                                                                    class="section-assign-toggle form-checkbox h-4 w-4 text-blue-600 rounded border-gray-300 dark:border-gray-600 dark:bg-gray-700 focus:ring-blue-500">
+                                                                    @checked($isAssigned) data-rights-toggle
+                                                                    class="form-checkbox h-4 w-4 text-blue-600 rounded border-gray-300 dark:border-gray-600 dark:bg-gray-700 focus:ring-blue-500">
                                                                 <span class="text-sm font-bold text-gray-700 dark:text-gray-200">Section: {{ $section->name }}</span>
                                                             </label>
 
-                                                            <div class="pl-7 grid grid-cols-1 sm:grid-cols-3 gap-3 section-granular-options {{ $isAssigned ? '' : 'opacity-40 pointer-events-none' }}">
+                                                            <fieldset data-rights-options @disabled(!$isAssigned) class="pl-7 grid grid-cols-1 sm:grid-cols-3 gap-3 disabled:opacity-40">
+                                                                <legend class="sr-only">Permissions for {{ $section->name }}</legend>
                                                                 <label class="flex items-center space-x-2 cursor-pointer">
                                                                     <input type="checkbox" name="sections[{{ $section->id }}][view_students]" value="1"
-                                                                        {{ ($pivotData && $pivotData->can_view_students) ? 'checked' : '' }}
+                                                                        @checked($isAssigned && ($hasOldRights ? old($field.'.view_students') : $pivotData?->can_view_students))
                                                                         class="form-checkbox h-3.5 w-3.5 text-green-600 rounded border-gray-300 dark:border-gray-600 dark:bg-gray-700">
                                                                     <span class="text-xs font-medium text-gray-600 dark:text-gray-300">View Students</span>
                                                                 </label>
                                                                 <label class="flex items-center space-x-2 cursor-pointer">
                                                                     <input type="checkbox" name="sections[{{ $section->id }}][mark_attendance]" value="1"
-                                                                        {{ ($pivotData && $pivotData->can_mark_attendance) ? 'checked' : '' }}
+                                                                        @checked($isAssigned && ($hasOldRights ? old($field.'.mark_attendance') : $pivotData?->can_mark_attendance))
                                                                         class="form-checkbox h-3.5 w-3.5 text-green-600 rounded border-gray-300 dark:border-gray-600 dark:bg-gray-700">
                                                                     <span class="text-xs font-medium text-gray-600 dark:text-gray-300">Mark Attendance</span>
                                                                 </label>
                                                                 <label class="flex items-center space-x-2 cursor-pointer">
                                                                     <input type="checkbox" name="sections[{{ $section->id }}][manage_results]" value="1"
-                                                                        {{ ($pivotData && $pivotData->can_manage_results) ? 'checked' : '' }}
+                                                                        @checked($isAssigned && ($hasOldRights ? old($field.'.manage_results') : $pivotData?->can_manage_results))
                                                                         class="form-checkbox h-3.5 w-3.5 text-green-600 rounded border-gray-300 dark:border-gray-600 dark:bg-gray-700">
                                                                     <span class="text-xs font-medium text-gray-600 dark:text-gray-300">Manage Results</span>
                                                                 </label>
-                                                            </div>
+                                                            </fieldset>
                                                         @endif
                                                         
                                                     </div>
@@ -164,40 +179,21 @@
     </div>
 
     <script>
-        document.addEventListener('DOMContentLoaded', function() {
-            // Coordinator Logic (Section Level)
-            const sectionToggles = document.querySelectorAll('.section-assign-toggle');
-            sectionToggles.forEach(toggle => {
-                toggle.addEventListener('change', function() {
-                    const optionsDiv = this.closest('.border-l-2').querySelector('.section-granular-options');
-                    if(optionsDiv) {
-                        if(this.checked) {
-                            optionsDiv.classList.remove('opacity-40', 'pointer-events-none');
-                        } else {
-                            optionsDiv.classList.add('opacity-40', 'pointer-events-none');
-                            const subCheckboxes = optionsDiv.querySelectorAll('input[type="checkbox"]');
-                            subCheckboxes.forEach(cb => cb.checked = false);
-                        }
-                    }
-                });
-            });
+        document.querySelectorAll('[data-rights-assignment]').forEach(assignment => {
+            const toggle = assignment.querySelector('[data-rights-toggle]');
+            const options = assignment.querySelector('[data-rights-options]');
 
-            // Teacher Logic (Subject Level)
-            const subjectToggles = document.querySelectorAll('.subject-assign-toggle');
-            subjectToggles.forEach(toggle => {
-                toggle.addEventListener('change', function() {
-                    const optionsDiv = this.closest('.bg-gray-50, .dark\\:bg-gray-800').querySelector('.subject-granular-options');
-                    if(optionsDiv) {
-                        if(this.checked) {
-                            optionsDiv.classList.remove('opacity-40', 'pointer-events-none');
-                        } else {
-                            optionsDiv.classList.add('opacity-40', 'pointer-events-none');
-                            const subCheckboxes = optionsDiv.querySelectorAll('input[type="checkbox"]');
-                            subCheckboxes.forEach(cb => cb.checked = false);
-                        }
-                    }
-                });
-            });
+            const syncOptions = () => {
+                options.disabled = !toggle.checked;
+                if (options.disabled) {
+                    options.querySelectorAll('input[type="checkbox"]').forEach(checkbox => {
+                        checkbox.checked = false;
+                    });
+                }
+            };
+
+            toggle.addEventListener('change', syncOptions);
+            syncOptions();
         });
     </script>
 </x-app-layout>

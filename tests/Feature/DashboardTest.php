@@ -12,6 +12,7 @@ use App\Models\Subject;
 use App\Models\SubjectGroup;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -181,6 +182,84 @@ class DashboardTest extends TestCase
         $teacher->update(['academy_id' => null]);
         $this->actingAs($teacher->fresh())->get(route('teacher.dashboard'))
             ->assertOk()->assertSee('No academy is linked')->assertDontSee('Mathematics');
+    }
+
+    public function test_teacher_can_perform_only_the_actions_granted_for_each_assignment(): void
+    {
+        $this->withoutVite();
+        $academy = Academy::create(['name' => 'North Academy']);
+        [$class, $section, $group] = $this->classroom($academy, 'Year 8');
+        $subject = Subject::create(['academy_id' => $academy->id, 'name' => 'Math']);
+        $otherSubject = Subject::create(['academy_id' => $academy->id, 'name' => 'English']);
+        $group->subjects()->attach($subject);
+        $otherGroup = SubjectGroup::create(['academy_id' => $academy->id, 'academic_class_id' => $class->id, 'name' => 'Languages']);
+        $otherGroup->subjects()->attach($otherSubject);
+        $student = $this->student($academy, $class, $section, $group, '101');
+        $otherStudent = $this->student($academy, $class, $section, $otherGroup, '102');
+        $principal = User::factory()->create(['academy_id' => $academy->id]);
+        $principal->assignRole(Role::findOrCreate('Principal'));
+        $teacher = User::factory()->create(['academy_id' => $academy->id]);
+        $teacher->assignRole(Role::findOrCreate('Teacher'));
+        $attendance = route('teacher.attendance.index');
+        $publish = route('teacher.announcements.index');
+
+        $this->actingAs($teacher)->get(route('teacher.dashboard'))->assertOk()
+            ->assertDontSee($attendance)->assertDontSee($publish);
+        $this->get($attendance)->assertForbidden();
+        $this->get($publish)->assertForbidden();
+
+        $this->actingAs($principal)->post(route('hr.staff.rights.update', $teacher), [
+            'allocations' => [$section->id => [
+                $subject->id => ['assigned' => '1', 'mark_attendance' => '1'],
+                $otherSubject->id => ['assigned' => '1', 'send_announcements' => '1'],
+            ]],
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $allocation = fn (Subject $subject) => DB::table('teacher_subject_allocations')
+            ->where('user_id', $teacher->id)->where('subject_id', $subject->id)->value('id');
+        $math = $allocation($subject);
+        $english = $allocation($otherSubject);
+        $date = today()->toDateString();
+
+        $this->actingAs($teacher)->get(route('teacher.dashboard'))->assertOk()->assertSee('Quick actions')
+            ->assertSee($attendance)->assertSee($publish);
+        $this->get($attendance)->assertOk()->assertSee($student->name)->assertDontSee($otherStudent->name);
+        $this->get(route('teacher.attendance.index', ['assignment' => $english]))->assertForbidden();
+        $this->post(route('attendance.store'))->assertForbidden();
+        $this->post(route('teacher.attendance.store'), [
+            'assignment' => $math, 'date' => $date,
+            'attendance' => [$student->id => 'Present', $otherStudent->id => 'Present'],
+        ])->assertForbidden();
+        $this->assertDatabaseCount('attendances', 0);
+        $this->post(route('teacher.attendance.store'), [
+            'assignment' => $math, 'date' => $date, 'attendance' => [$student->id => 'Present'],
+        ])->assertRedirect(route('teacher.attendance.index', ['assignment' => $math, 'date' => $date]));
+        $this->assertDatabaseHas('attendances', [
+            'student_id' => $student->id, 'section_id' => $section->id,
+            'status' => 'Present', 'marked_by' => $teacher->id,
+        ]);
+
+        $announcement = ['title' => 'English homework', 'body' => 'Read chapter two.'];
+        $this->get($publish)->assertOk()->assertSee('English')->assertDontSee('Math');
+        $this->post(route('teacher.announcements.store'), ['assignment' => $math, ...$announcement])->assertForbidden();
+        $this->post(route('teacher.announcements.store'), ['assignment' => $english, ...$announcement])
+            ->assertRedirect(route('announcements.index'));
+        $this->get(route('announcements.index'))->assertOk()->assertSee($announcement['title']);
+
+        $colleague = User::factory()->create(['academy_id' => $academy->id]);
+        $colleague->assignRole('Teacher');
+        $colleague->assignedSubjects()->attach($subject, ['section_id' => $section->id]);
+        $this->actingAs($colleague)->get(route('announcements.index'))->assertOk()->assertDontSee($announcement['title']);
+        $this->actingAs($principal)->get(route('announcements.index'))->assertOk()->assertSee($announcement['title']);
+
+        $this->post(route('hr.staff.rights.update', $teacher), [
+            'allocations' => [$section->id => [$subject->id => ['assigned' => '1']]],
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->actingAs($teacher)->get(route('teacher.dashboard'))->assertOk()->assertDontSee($attendance)->assertDontSee($publish);
+        $this->post(route('teacher.attendance.store'), [
+            'assignment' => $math, 'date' => $date, 'attendance' => [$student->id => 'Absent'],
+        ])->assertForbidden();
+        $this->post(route('teacher.announcements.store'), ['assignment' => $english, ...$announcement])->assertForbidden();
     }
 
     private function classroom(Academy $academy, string $name): array

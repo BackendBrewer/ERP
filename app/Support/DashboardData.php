@@ -266,19 +266,16 @@ class DashboardData
 
     private function assignments(User $user, bool $teacher): Query
     {
-        $table = $teacher ? 'teacher_subject_allocations' : 'section_user';
-        $query = DB::table($table.' as assignment')
+        if ($teacher) {
+            return TeachingAssignments::for($user);
+        }
+
+        return DB::table('section_user as assignment')
             ->join('sections', 'sections.id', '=', 'assignment.section_id')
             ->join('academic_classes as classes', 'classes.id', '=', 'sections.academic_class_id')
             ->where('assignment.user_id', $user->id)
-            ->where('classes.academy_id', $user->academy_id);
-
-        if ($teacher) {
-            return $query->join('subjects', 'subjects.id', '=', 'assignment.subject_id')
-                ->where('subjects.academy_id', $user->academy_id);
-        }
-
-        return $query->whereColumn('assignment.academic_class_id', 'classes.id');
+            ->where('classes.academy_id', $user->academy_id)
+            ->whereColumn('assignment.academic_class_id', 'classes.id');
     }
 
     private function assignedStudents(Query $assignments, bool $teacher): Query

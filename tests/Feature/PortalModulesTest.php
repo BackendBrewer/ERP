@@ -5,7 +5,9 @@ namespace Tests\Feature;
 use App\Models\AcademicClass;
 use App\Models\Academy;
 use App\Models\AdmissionInquiry;
+use App\Models\Section;
 use App\Models\Student;
+use App\Models\Subject;
 use App\Models\SubjectGroup;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -60,6 +62,49 @@ class PortalModulesTest extends TestCase
             ->assertOk()->assertSee('Registered Academies')->assertSee('North Academy')
             ->assertSee('Register an Academy')->assertSee('erp-module-page')
             ->assertDontSee(route('settings.academy'));
+    }
+
+    public function test_nested_rights_round_trip_for_teachers_and_class_coordinators(): void
+    {
+        $this->withoutVite();
+        $academy = Academy::create(['name' => 'North Academy']);
+        $principal = User::factory()->create(['academy_id' => $academy->id]);
+        $principal->assignRole(Role::findOrCreate('Principal'));
+        $class = AcademicClass::create(['academy_id' => $academy->id, 'name' => 'Year 8']);
+        $section = Section::create(['academic_class_id' => $class->id, 'name' => 'A']);
+        $group = SubjectGroup::create(['academy_id' => $academy->id, 'academic_class_id' => $class->id, 'name' => 'General']);
+        $subject = Subject::create(['academy_id' => $academy->id, 'name' => 'Math']);
+        $group->subjects()->attach($subject);
+        $teacher = User::factory()->create(['academy_id' => $academy->id]);
+        $teacher->assignRole(Role::findOrCreate('Teacher'));
+        $coordinator = User::factory()->create(['academy_id' => $academy->id]);
+        $coordinator->assignRole(Role::findOrCreate('Class Coordinator'));
+        $this->actingAs($principal);
+
+        $teacherRights = route('hr.staff.rights', $teacher);
+        $this->get($teacherRights)->assertOk()->assertSee('data-rights-options disabled', false);
+        $this->from($teacherRights)->post(route('hr.staff.rights.update', $teacher), [
+            'allocations' => [$section->id => [$subject->id => ['assigned' => '1', 'mark_attendance' => '1']]],
+        ])->assertRedirect($teacherRights)->assertSessionHasNoErrors();
+        $teacherAssignment = $teacher->assignedSubjects()->sole()->pivot;
+        $this->assertTrue((bool) $teacherAssignment->can_mark_attendance);
+        $this->assertFalse((bool) $teacherAssignment->can_send_announcements);
+        $this->get($teacherRights)->assertOk()->assertDontSee('data-rights-options disabled', false)
+            ->assertSee('checked data-rights-toggle', false);
+
+        $coordinatorRights = route('hr.staff.rights', $coordinator);
+        $this->get($coordinatorRights)->assertOk()->assertSee('data-rights-options disabled', false);
+        $this->from($coordinatorRights)->post(route('hr.staff.rights.update', $coordinator), [
+            'sections' => [$section->id => ['assigned' => '1', 'manage_results' => '1']],
+        ])->assertRedirect($coordinatorRights)->assertSessionHasNoErrors();
+        $coordinatorAssignment = $coordinator->assignedSections()->sole()->pivot;
+        $this->assertTrue((bool) $coordinatorAssignment->can_manage_results);
+        $this->assertFalse((bool) $coordinatorAssignment->can_view_students);
+        $this->get($coordinatorRights)->assertOk()->assertDontSee('data-rights-options disabled', false)
+            ->assertSee('checked data-rights-toggle', false);
+
+        $this->post(route('hr.staff.rights.update', $teacher))->assertSessionHasNoErrors();
+        $this->assertFalse($teacher->assignedSubjects()->exists());
     }
 
     public function test_admissions_work_for_reception_without_student_directory_access(): void

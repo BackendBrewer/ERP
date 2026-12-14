@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AcademyController;
+use App\Http\Controllers\ClassAnnouncementController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Principal\AdmissionController;
 use App\Http\Controllers\Principal\ClassController;
@@ -12,6 +13,8 @@ use App\Http\Controllers\Principal\StudentAttendanceController;
 use App\Http\Controllers\Principal\StudentController;
 use App\Http\Controllers\Principal\SubjectController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\TeacherActionController;
+use App\Http\Middleware\EnsureAcademyAttendanceAccess;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -34,6 +37,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/class_coordinator/dashboard', [DashboardController::class, 'show'])->name('coordinator.class_dashboard')->middleware('role:Class Coordinator');
     Route::get('/reception_coordinator/dashboard', [DashboardController::class, 'show'])->name('coordinator.reception_dashboard')->middleware('role:Reception Coordinator');
     Route::get('/teacher/dashboard', [DashboardController::class, 'show'])->name('teacher.dashboard')->middleware('role:Teacher');
+    Route::get('/announcements', [ClassAnnouncementController::class, 'index'])->name('announcements.index');
+
+    Route::middleware('role:Teacher')->prefix('teacher')->name('teacher.')->group(function () {
+        Route::get('/attendance', [TeacherActionController::class, 'attendance'])->name('attendance.index');
+        Route::post('/attendance', [TeacherActionController::class, 'saveAttendance'])->name('attendance.store');
+        Route::get('/announcements', [TeacherActionController::class, 'announcements'])->name('announcements.index');
+        Route::post('/announcements', [TeacherActionController::class, 'publishAnnouncement'])->name('announcements.store');
+    });
 
     Route::middleware('permission:view staff')->group(function () {
         Route::get('/hr', [HRController::class, 'index'])->name('hr.index');
@@ -133,10 +144,12 @@ Route::middleware(['auth', 'role:Superadmin'])->group(function () {
 });
 
 Route::middleware(['auth', 'verified'])->group(function () {
-    Route::get('/attendance/students', [StudentAttendanceController::class, 'index'])->name('attendance.students');
-    Route::post('/attendance/students', [StudentAttendanceController::class, 'store'])->name('attendance.store');
-    Route::get('/attendance/proofread', [StudentAttendanceController::class, 'proofread'])->name('attendance.proofread');
-    Route::post('/attendance/send-sms', [StudentAttendanceController::class, 'sendSms'])->name('attendance.sendSms');
+    Route::middleware(EnsureAcademyAttendanceAccess::class)->group(function () {
+        Route::get('/attendance/students', [StudentAttendanceController::class, 'index'])->name('attendance.students');
+        Route::post('/attendance/students', [StudentAttendanceController::class, 'store'])->name('attendance.store');
+        Route::get('/attendance/proofread', [StudentAttendanceController::class, 'proofread'])->name('attendance.proofread');
+        Route::post('/attendance/send-sms', [StudentAttendanceController::class, 'sendSms'])->name('attendance.sendSms');
+    });
 
     Route::get('/leaves', [LeaveController::class, 'index'])->name('leaves.index');
     Route::post('/leaves', [LeaveController::class, 'store'])->name('leaves.store');
