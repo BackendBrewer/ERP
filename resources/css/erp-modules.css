@@ -274,7 +274,115 @@
 
     .erp-module-page .portal-academies {
         display: grid;
-        grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+        grid-template-columns: minmax(0, 1fr) minmax(19rem, 23rem);
+        align-items: start;
+        gap: 1.25rem;
+    }
+
+    .erp-module-page .academy-directory,
+    .erp-module-page .academy-form {
+        container-type: inline-size;
+    }
+
+    .erp-module-page .academy-directory-list,
+    .erp-module-page .academy-form-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: .9rem;
+    }
+
+    @container (min-width: 41rem) {
+        .erp-module-page .academy-directory-list {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+
+    @container (min-width: 27rem) {
+        .erp-module-page .academy-form-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+
+    .erp-module-page .academy-form {
+        scroll-margin-top: 1.25rem;
+    }
+
+    .erp-module-page .academy-card {
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: .9rem;
+        overflow-wrap: anywhere;
+        border: 1px solid var(--portal-divider);
+        border-radius: .9rem;
+        padding: 1rem;
+        background: rgb(9 27 35 / 44%);
+        transition: border-color .18s ease;
+    }
+
+    .erp-module-page .academy-card:hover,
+    .erp-module-page .academy-card:focus-within {
+        border-color: rgb(156 244 220 / 35%);
+    }
+
+    .erp-module-page .academy-card-footer {
+        border-top: 1px solid var(--portal-divider);
+        padding-top: .7rem;
+    }
+
+    .erp-module-page .academy-count,
+    .erp-module-page .academy-status {
+        display: inline-flex;
+        align-items: center;
+        gap: .4rem;
+        width: fit-content;
+        border: 1px solid var(--portal-divider);
+        border-radius: 999px;
+        padding: .2rem .65rem;
+        background: rgb(154 205 208 / 8%);
+        color: var(--dash-muted);
+        font-size: .75rem;
+        font-weight: 600;
+        white-space: nowrap;
+    }
+
+    .erp-module-page .academy-status::before {
+        content: '';
+        width: .38rem;
+        height: .38rem;
+        background: currentColor;
+        border-radius: 50%;
+    }
+
+    .erp-module-page .academy-status-enabled {
+        border-color: rgb(156 244 220 / 28%);
+        background: rgb(156 244 220 / 10%);
+        color: var(--dash-accent);
+    }
+
+    .erp-module-page .portal-content .academy-actions {
+        gap: .2rem;
+    }
+
+    .erp-module-page .portal-content .academy-action-quiet {
+        color: var(--dash-ink);
+    }
+
+    .erp-module-page .portal-content .academy-action-quiet:hover {
+        background: rgb(169 229 222 / 12%);
+    }
+
+    .erp-module-page .portal-content .academy-action-delete {
+        color: #ffc1c3;
+    }
+
+    .erp-module-page .portal-content .academy-action-delete:hover {
+        background: rgb(255 146 154 / 13%);
+    }
+
+    .erp-module-page .academy-detail-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
         align-items: start;
         gap: 1.25rem;
     }
@@ -294,15 +402,6 @@
         .erp-module-page .portal-management-grid {
             grid-template-columns: minmax(0, 1fr) minmax(19rem, 28%);
         }
-    }
-
-    .erp-module-page .portal-academy-row {
-        display: flex;
-        align-items: center;
-        gap: .75rem;
-        padding-block: .8rem;
-        border-top: 1px solid var(--portal-divider);
-        overflow-wrap: anywhere;
     }
 
     .erp-module-page .portal-academy-mark {
@@ -329,7 +428,8 @@
     }
 
     @media (max-width: 1024px) {
-        .erp-module-page .portal-academies {
+        .erp-module-page .portal-academies,
+        .erp-module-page .academy-detail-grid {
             grid-template-columns: minmax(0, 1fr);
         }
     }

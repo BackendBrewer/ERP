@@ -13,7 +13,7 @@ class AppLayout extends Component
 
     public function render(): View
     {
-        $account = Auth::user()->loadMissing('academy:id,name,logo');
+        $account = Auth::user()->loadMissing('academy:id,name,logo,address,contact,letterhead');
 
         return view('layouts.app', [
             'account' => $account,

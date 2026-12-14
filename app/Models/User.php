@@ -49,6 +49,13 @@ class User extends Authenticatable
         };
     }
 
+    public function canAccessAcademy(): bool
+    {
+        return $this->academy_id === null
+            || $this->academy()->where('is_enabled', true)->exists()
+            || $this->hasRole('Superadmin');
+    }
+
     public function assignedClasses()
     {
         return $this->belongsToMany(AcademicClass::class, 'academic_class_user')

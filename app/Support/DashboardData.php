@@ -81,7 +81,8 @@ class DashboardData
 
         $counts = $query->first();
         $recent = Academy::query()->latest()->orderByDesc('id')->limit(4)->get(['name', 'created_at']);
-        $academiesWithPrincipals = User::whereNotNull('academy_id')
+        $academyAccounts = User::whereHas('academy');
+        $academiesWithPrincipals = (clone $academyAccounts)
             ->whereHas('roles', fn (Builder $roles) => $roles->where('name', 'Principal'))
             ->distinct()->count('academy_id');
 
@@ -89,7 +90,7 @@ class DashboardData
             'metrics' => [
                 ['Total academies', Academy::count(), 'building'],
                 ['With a principal', $academiesWithPrincipals, 'users'],
-                ['Academy accounts', User::whereNotNull('academy_id')->count(), 'students'],
+                ['Academy accounts', $academyAccounts->count(), 'students'],
             ],
             'summary' => ['Opened this month', number_format($counts->month_5), $today->format('F Y'), 'building'],
             'trend' => [

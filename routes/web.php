@@ -125,6 +125,11 @@ Route::middleware(['auth', 'role:Superadmin'])->group(function () {
     Route::get('/superadmin/dashboard', [DashboardController::class, 'show'])->name('superadmin.dashboard');
     Route::get('/superadmin/academies', [AcademyController::class, 'index'])->name('superadmin.academies.index');
     Route::post('/superadmin/academies', [AcademyController::class, 'store'])->name('superadmin.academies.store');
+    Route::get('/superadmin/academies/{academy}', [AcademyController::class, 'show'])->name('superadmin.academies.show');
+    Route::get('/superadmin/academies/{academy}/edit', [AcademyController::class, 'edit'])->name('superadmin.academies.edit');
+    Route::put('/superadmin/academies/{academy}', [AcademyController::class, 'update'])->name('superadmin.academies.update');
+    Route::patch('/superadmin/academies/{academy}/status', [AcademyController::class, 'updateStatus'])->name('superadmin.academies.status');
+    Route::delete('/superadmin/academies/{academy}', [AcademyController::class, 'destroy'])->name('superadmin.academies.destroy');
 });
 
 Route::middleware(['auth', 'verified'])->group(function () {
