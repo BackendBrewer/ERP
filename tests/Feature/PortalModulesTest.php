@@ -151,9 +151,11 @@ class PortalModulesTest extends TestCase
 
         $reception->givePermissionTo(Permission::findOrCreate('view students'));
         $this->get(route('students.show', $stored))->assertOk()->assertSee('Std. ID')->assertSee($stored->roll_number);
+        $this->get(route('students.edit', $stored))->assertForbidden();
+        $reception->givePermissionTo(Permission::findOrCreate('edit students'));
         $this->get(route('students.edit', $stored))->assertOk()->assertSee(route('students.update', $stored))
             ->assertDontSee('name="roll_number"', false);
-        $this->put(route('students.update', $stored), ['roll_number' => '999999'])->assertRedirect();
+        $this->patch(route('students.update', $stored), ['roll_number' => '999999'])->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame($stored->roll_number, $stored->fresh()->roll_number);
         $this->getJson(route('students.liveSearch', ['query' => $stored->roll_number]))
             ->assertOk()->assertJsonPath('0.name', $stored->name)->assertJsonPath('0.roll_number', $stored->roll_number);

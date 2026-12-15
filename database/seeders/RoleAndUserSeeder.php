@@ -4,8 +4,6 @@ namespace Database\Seeders;
 
 use Illuminate\Database\Seeder;
 use Spatie\Permission\Models\Role;
-use App\Models\User;
-use Illuminate\Support\Facades\Hash;
 use Spatie\Permission\PermissionRegistrar;
 
 class RoleAndUserSeeder extends Seeder
@@ -24,15 +22,7 @@ class RoleAndUserSeeder extends Seeder
         ];
 
         foreach ($roles as $role) {
-            Role::create(['name' => $role]);
+            Role::findOrCreate($role, 'web');
         }
-
-        $superAdmin = User::create([
-            'name' => 'Muhammad Salman Zubair',
-            'email' => 'admin@mszerp.com',
-            'password' => Hash::make('password'), 
-        ]);
-
-        $superAdmin->assignRole('Superadmin');
     }
 }

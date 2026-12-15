@@ -72,7 +72,7 @@
                     @keydown.escape.stop="if ($el.open) { $el.open = false; $refs.profileTrigger.focus() }">
                     <summary class="dashboard-tool dashboard-avatar dashboard-glass" aria-label="Account menu" x-ref="profileTrigger">
                         @if($user->photo)
-                            <img src="{{ asset('storage/'.$user->photo) }}" alt="">
+                            <img src="{{ route('photos.staff', $user->id) }}" alt="">
                         @else
                             {{ mb_strtoupper(mb_substr($user->name, 0, 1)) }}
                         @endif

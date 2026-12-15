@@ -2,8 +2,8 @@
 
 namespace App\Models;
 
-// use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Database\Factories\UserFactory;
+use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -13,7 +13,7 @@ use Spatie\Permission\Traits\HasRoles;
 
 #[Fillable(['name', 'email', 'password', 'academy_id', 'phone', 'qualification', 'joining_date', 'is_active', 'photo'])]
 #[Hidden(['password', 'remember_token'])]
-class User extends Authenticatable
+class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable, HasRoles;
@@ -27,6 +27,7 @@ class User extends Authenticatable
     {
         return [
             'email_verified_at' => 'datetime',
+            'is_active' => 'boolean',
             'password' => 'hashed',
         ];
     }
@@ -51,9 +52,9 @@ class User extends Authenticatable
 
     public function canAccessAcademy(): bool
     {
-        return $this->academy_id === null
-            || $this->academy()->where('is_enabled', true)->exists()
-            || $this->hasRole('Superadmin');
+        return $this->is_active !== false && ($this->academy_id === null
+            || $this->academy?->is_enabled
+            || $this->hasRole('Superadmin'));
     }
 
     public function canManageAcademyAttendance(): bool

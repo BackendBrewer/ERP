@@ -84,7 +84,7 @@ class ExaminationReportController extends Controller
         $request->validate(['include_link' => 'sometimes|boolean',
             'link_only' => 'sometimes|boolean']);
         $configuration = config('services.result_sms');
-        if (empty($configuration['url']) || empty($configuration['token'])) {
+        if (parse_url($configuration['url'] ?? '', PHP_URL_SCHEME) !== 'https' || empty($configuration['token'])) {
             return back()->withErrors(['sms' => 'Configure the result SMS gateway before sending.']);
         }
         $results = $this->results($user->academy_id, $filters);
@@ -143,10 +143,11 @@ class ExaminationReportController extends Controller
         $data = $request->validate([...ExaminationAccess::PERIOD_RULES, 'section_id' => 'required|integer',
             'group_id' => 'nullable|integer', 'std_id' => 'nullable|digits:6', 'subject' => 'nullable|string|max:100',
             'tests' => 'nullable|string|max:500', 'test_choices' => 'sometimes|array|max:100',
-            'test_choices.*' => 'required|string|max:150|distinct', 'students' => 'sometimes|array',
-            'students.*' => 'required|integer|distinct', 'selection' => ['nullable', 'string', 'regex:/\A[0-9,]+\z/']]);
+            'test_choices.*' => 'required|string|max:150|distinct', 'students' => 'sometimes|array|list|max:2000',
+            'students.*' => 'required|integer|distinct|min:1', 'selection' => ['nullable', 'string', 'max:24000', 'regex:/\A[0-9,]+\z/']]);
         if (!empty($data['selection'])) {
             $data['students'] = PrintSelection::ids($data['selection']);
+            validator($data, ['students' => 'array|max:2000'])->validate();
         }
         unset($data['selection']);
         $data['tests'] = $data['test_choices'] ?? array_values(array_filter(array_map('trim', explode(',', $data['tests'] ?? '')), fn ($test) => $test !== ''));
@@ -156,7 +157,7 @@ class ExaminationReportController extends Controller
 
     private function results(int $academyId, array $filters): Collection
     {
-        $entries = DB::table('examination_marks as mark')
+        $query = DB::table('examination_marks as mark')
             ->join('examination_papers as paper', 'paper.id', '=', 'mark.examination_paper_id')
             ->join('examinations as exam', 'exam.id', '=', 'paper.examination_id')
             ->join('sections', 'sections.id', '=', 'exam.section_id')
@@ -168,8 +169,20 @@ class ExaminationReportController extends Controller
             ->whereBetween('exam.exam_date', ExaminationAccess::period($filters))
             ->when($filters['tests'], fn ($query, $tests) => $query->whereIn('exam.name', $tests))
             ->when($filters['group_id'] ?? null, fn ($query, $group) => $query->where('students.subject_group_id', $group))
-            ->when($filters['subject'] ?? null, fn ($query, $subject) => $query->whereLike('subjects.name', "%{$subject}%"))
-            ->orderBy('exam.exam_date')->orderBy('exam.name')->orderBy('subjects.name')
+            ->when($filters['subject'] ?? null, fn ($query, $subject) => $query->whereLike('subjects.name', "%{$subject}%"));
+
+        $positions = null;
+        if (isset($filters['students']) || isset($filters['std_id'])) {
+            $totals = (clone $query)->selectRaw('students.id, SUM(mark.marks) as marks, SUM(paper.max_marks) as maximum')
+                ->groupBy('students.id')->get()->mapWithKeys(fn ($row) => [
+                    $row->id => $this->percentage((float) $row->marks, (int) $row->maximum),
+                ]);
+            $positions = $this->positions($totals);
+            $query->when(isset($filters['students']), fn ($query) => $query->whereIntegerInRaw('students.id', $filters['students']))
+                ->when($filters['std_id'] ?? null, fn ($query, $roll) => $query->where('students.roll_number', $roll));
+        }
+
+        $entries = $query->orderBy('exam.exam_date')->orderBy('exam.name')->orderBy('subjects.name')
             ->get(['students.id', 'students.roll_number', 'students.name', 'students.father_name', 'students.mobile',
                 'paper.id as paper_id', 'subjects.id as subject_id', 'subjects.name as subject_name', 'exam.name as test',
                 'paper.max_marks', 'mark.marks', 'mark.absent']);
@@ -179,24 +192,31 @@ class ExaminationReportController extends Controller
 
             return ['student' => $entries->first(), 'entries' => $entries->keyBy('paper_id'), 'marks' => $marks,
                 'maximum' => $maximum, 'absent' => $entries->where('absent', true)->count(),
-                'percentage' => $maximum ? round($marks / $maximum * 100, 2) : 0];
+                'percentage' => $this->percentage((float) $marks, (int) $maximum)];
         })->sortByDesc('percentage');
+        $positions ??= $this->positions($results->map(fn ($result) => $result['percentage']));
+
+        return $results->map(fn ($result, $id) => [...$result, 'position' => $positions[$id]]);
+    }
+
+    private function percentage(float $marks, int $maximum): float
+    {
+        return $maximum ? round($marks / $maximum * 100, 2) : 0.0;
+    }
+
+    private function positions(Collection $percentages): Collection
+    {
         $previous = null;
         $position = $row = 0;
-        $results = $results->map(function ($result) use (&$previous, &$position, &$row) {
+        return $percentages->sortDesc()->map(function ($percentage) use (&$previous, &$position, &$row) {
             $row++;
-            if ($result['percentage'] !== $previous) {
+            if ($percentage !== $previous) {
                 $position = $row;
-                $previous = $result['percentage'];
+                $previous = $percentage;
             }
 
-            return [...$result, 'position' => $position];
+            return $position;
         });
-
-        return $results
-            ->when(isset($filters['students']), fn ($rows) => $rows->only($filters['students']))
-            ->when($filters['std_id'] ?? null, fn ($rows, $roll) => $rows->where('student.roll_number', $roll))
-            ->when($filters['student_id'] ?? null, fn ($rows, $student) => $rows->only([$student]));
     }
 
     private function classSheetColumns(Collection $results): Collection

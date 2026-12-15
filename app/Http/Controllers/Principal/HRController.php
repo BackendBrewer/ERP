@@ -12,10 +12,13 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
+use Throwable;
 
 class HRController extends Controller
 {
@@ -29,7 +32,8 @@ class HRController extends Controller
     public function index(Request $request)
     {
         $actor = $request->user();
-        $staff = $this->staffQuery($actor)->with('roles')->get();
+        $staff = $this->staffQuery($actor)->with('roles')->orderBy('name')->orderBy('id')
+            ->paginate(50, ['id', 'name', 'email', 'phone', 'qualification', 'joining_date', 'is_active']);
         $roles = $actor->can('create staff') ? $this->assignableRoles($actor) : collect();
 
         return view('hr.index', compact('staff', 'roles'));
@@ -68,9 +72,10 @@ class HRController extends Controller
         $data = $this->validateStaff($request, $roles);
         $role = $roles->firstWhere('name', $data['role']);
 
-        $photo = $request->file('photo')?->store('staff_photos', 'public');
+        $photo = $request->file('photo')?->store('staff_photos', 'local');
+        abort_if($photo === false, 500);
 
-        DB::transaction(function () use ($actor, $data, $role, $photo) {
+        $this->saveWithPhoto($photo, function () use ($actor, $data, $role, $photo) {
             $staff = User::create([
                 'name' => $data['name'],
                 'email' => $data['email'],
@@ -105,25 +110,37 @@ class HRController extends Controller
         $roles = $this->assignableRoles($actor);
         $data = $this->validateStaff($request, $roles, $user);
         $role = $roles->firstWhere('name', $data['role']);
+        abort_unless($user->hasRole($role) || $actor->can('manage permissions'), 403);
 
+        $photo = $request->file('photo')?->store('staff_photos', 'local');
+        abort_if($photo === false, 500);
+        $oldPhoto = $user->photo;
         $attributes = [
             'name' => $data['name'],
             'email' => $data['email'],
             'phone' => $data['phone'],
             'qualification' => $data['qualification'] ?? null,
             'joining_date' => $data['joining_date'] ?? null,
-            'is_active' => $request->has('is_active'),
-            'photo' => $request->file('photo')?->store('staff_photos', 'public') ?? $user->photo,
+            'is_active' => $request->boolean('is_active'),
+            'photo' => $photo ?? $oldPhoto,
         ];
 
         if ($request->filled('password')) {
             $attributes['password'] = Hash::make($data['password']);
         }
 
-        DB::transaction(function () use ($user, $attributes, $role) {
-            $user->update($attributes);
+        $this->saveWithPhoto($photo, function () use ($user, $attributes, $role) {
+            $user->fill($attributes);
+            if ($user->isDirty('email')) {
+                $user->email_verified_at = null;
+            }
+            $user->save();
             $user->syncRoles([$role]);
         });
+        if ($photo && str_starts_with($oldPhoto ?? '', 'staff_photos/')) {
+            Storage::disk('local')->delete($oldPhoto);
+            Storage::disk('public')->delete($oldPhoto);
+        }
 
         return redirect()->route('hr.index')
             ->with('success', 'Staff details updated successfully.');
@@ -183,11 +200,11 @@ class HRController extends Controller
         $permissions = $this->validatedPermissions($request);
 
         $data = $request->validate([
-            'allocations' => ['sometimes', 'array'],
-            'allocations.*' => ['array'],
+            'allocations' => ['sometimes', 'array', 'max:500'],
+            'allocations.*' => ['array', 'max:250'],
             'allocations.*.*' => ['array:assigned,mark_attendance,send_announcements'],
             'allocations.*.*.*' => ['boolean'],
-            'sections' => ['sometimes', 'array'],
+            'sections' => ['sometimes', 'array', 'max:500'],
             'sections.*' => ['array:assigned,view_students,mark_attendance,manage_results'],
             'sections.*.*' => ['boolean'],
         ]);
@@ -196,7 +213,7 @@ class HRController extends Controller
         $submitted = $teacher ? ($data['allocations'] ?? []) : ($data['sections'] ?? []);
 
         $sections = $this->academySections($actor->academy_id)
-            ->whereKey(array_keys($submitted))
+            ->whereIntegerInRaw('id', array_keys($submitted))
             ->get()
             ->keyBy('id');
 
@@ -212,7 +229,7 @@ class HRController extends Controller
                 ->unique();
 
             $validIds = Subject::where('academy_id', $actor->academy_id)
-                ->whereKey($subjectIds->all())
+                ->whereIntegerInRaw('id', $subjectIds)
                 ->pluck('id');
 
             if ($subjectIds->diff($validIds)->isNotEmpty()) {
@@ -223,22 +240,31 @@ class HRController extends Controller
         }
 
         DB::transaction(function () use ($staff, $permissions, $teacher, $submitted, $sections) {
+            User::whereKey($staff->id)->lockForUpdate()->firstOrFail(['id']);
             $staff->syncPermissions($permissions);
 
             if ($teacher) {
                 $staff->assignedSubjects()->detach();
-
+                $rows = [];
+                $now = now();
                 foreach ($submitted as $sectionId => $subjects) {
                     foreach ($subjects as $subjectId => $rights) {
                         if ($rights['assigned'] ?? false) {
-                            $staff->assignedSubjects()->attach($subjectId, [
+                            $rows[] = [
+                                'user_id' => $staff->id,
+                                'subject_id' => $subjectId,
                                 'section_id' => $sectionId,
                                 'can_view_students' => true,
                                 'can_mark_attendance' => $rights['mark_attendance'] ?? false,
                                 'can_send_announcements' => $rights['send_announcements'] ?? false,
-                            ]);
+                                'created_at' => $now,
+                                'updated_at' => $now,
+                            ];
                         }
                     }
+                }
+                foreach (array_chunk($rows, 100) as $batch) {
+                    DB::table('teacher_subject_allocations')->insert($batch);
                 }
 
                 return;
@@ -280,6 +306,7 @@ class HRController extends Controller
             ->with(['roles.permissions', 'permissions'])
             ->findOrFail($id);
 
+        abort_if($staff->hasRole('Vice Principal') && ! $actor->hasRole('Principal'), 403);
         abort_unless(
             $staff->getAllPermissions()->every(fn ($permission) => $actor->can($permission->name)),
             403
@@ -294,10 +321,23 @@ class HRController extends Controller
             ->whereHas('academicClass', fn (Builder $query) => $query->where('academy_id', $academyId));
     }
 
+    private function saveWithPhoto(?string $photo, callable $save): void
+    {
+        try {
+            DB::transaction($save);
+        } catch (Throwable $exception) {
+            if ($photo) {
+                Storage::disk('local')->delete($photo);
+            }
+            throw $exception;
+        }
+    }
+
     private function assignableRoles(User $actor): Collection
     {
         return Role::where('guard_name', 'web')
             ->whereIn('name', self::STAFF_ROLES)
+            ->when(! $actor->hasRole('Principal'), fn ($query) => $query->where('name', '!=', 'Vice Principal'))
             ->with('permissions')
             ->get()
             ->filter(fn ($role) => $role->permissions
@@ -332,12 +372,13 @@ class HRController extends Controller
         return $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255', $email],
-            'password' => [$user === null ? 'required' : 'nullable', 'string', 'min:8'],
+            'password' => [$user === null ? 'required' : 'nullable', 'string', Password::defaults()],
+            'is_active' => ['sometimes', 'boolean'],
             'role' => ['required', 'string', Rule::in($roles->pluck('name')->all())],
             'phone' => ['required', 'string', 'max:20'],
             'qualification' => ['nullable', 'string', 'max:255'],
             'joining_date' => ['nullable', 'date'],
-            'photo' => ['nullable', 'image', 'mimes:jpeg,png,jpg,gif', 'max:2048'],
+            'photo' => ['nullable', 'image', 'mimes:jpeg,png,jpg,gif', 'max:2048', 'dimensions:max_width=4096,max_height=4096'],
         ]);
     }
 }

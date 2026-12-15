@@ -9,6 +9,7 @@ use App\Support\PrintSelection;
 use App\Support\ReportPreview;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 
 class InquiryController extends Controller
 {
@@ -16,22 +17,20 @@ class InquiryController extends Controller
     {
         $academyId = Auth::user()->academy_id;
         
-        $inquiries = AdmissionInquiry::with('academicClass')
+        $inquiries = AdmissionInquiry::with(['academicClass' => fn ($query) => $query->where('academy_id', $academyId)->select('id', 'name')])
             ->where('academy_id', $academyId)
-            ->latest()
-            ->get();
+            ->latest()->orderByDesc('id')
+            ->paginate(50);
             
-        $classes = AcademicClass::where('academy_id', $academyId)->get();
-
-        return view('inquiries.index', compact('inquiries', 'classes'));
+        return view('inquiries.index', compact('inquiries'));
     }
 
     public function printList(Request $request)
     {
-        $data = $request->validate(['ids' => ['required', 'string', 'regex:/\A[0-9,]+\z/']]);
+        $data = $request->validate(['ids' => ['required', 'string', 'max:24000', 'regex:/\A[0-9,]+\z/']]);
         $academy = $request->user()->academy;
         abort_unless($academy, 403);
-        $inquiries = AdmissionInquiry::with('academicClass:id,name')->where('academy_id', $academy->id)
+        $inquiries = AdmissionInquiry::with(['academicClass' => fn ($query) => $query->where('academy_id', $academy->id)->select('id', 'name')])->where('academy_id', $academy->id)
             ->whereIntegerInRaw('id', PrintSelection::ids($data['ids']))->latest()->get();
 
         return ReportPreview::respond($request, 'inquiries.print', compact('academy', 'inquiries'), 'Admission Inquiries');
@@ -54,22 +53,9 @@ class InquiryController extends Controller
 
     public function store(Request $request)
     {
-        // 1. Validation
-        $request->validate([
-            'name' => 'required|string|max:255',
-            'phone' => 'required|string|max:20',
-        ]);
-
-        // 2. Data Save
-        $inquiry = new AdmissionInquiry();
-        $inquiry->academy_id = Auth::user()->academy_id;
-        $inquiry->name = $request->name;
-        $inquiry->father_name = $request->father_name;
-        $inquiry->phone = $request->phone;
-        $inquiry->academic_class_id = $request->academic_class_id ?: null;
-        $inquiry->remarks = $request->remarks;
-        $inquiry->status = 'Pending';
-        $inquiry->save(); 
+        $academyId = $request->user()->academy_id;
+        $data = $request->validate($this->inquiryRules($academyId));
+        AdmissionInquiry::create([...$data, 'academy_id' => $academyId, 'status' => 'Pending']);
 
         // 3. Redirect to List with Success Message
         return redirect()->route('inquiries.index')->with('success', 'Inquiry successfully record ho gayi hai.');
@@ -87,19 +73,11 @@ class InquiryController extends Controller
     {
         $inquiry = AdmissionInquiry::where('academy_id', Auth::user()->academy_id)->findOrFail($id);
         
-        $request->validate([
-            'name' => 'required|string|max:255',
-            'phone' => 'required|string|max:20',
+        $data = $request->validate([
+            ...$this->inquiryRules($request->user()->academy_id),
+            'status' => ['required', Rule::in(['Pending', 'Closed', 'Admitted'])],
         ]);
-
-        $inquiry->update([
-            'name' => $request->name,
-            'father_name' => $request->father_name,
-            'phone' => $request->phone,
-            'academic_class_id' => $request->academic_class_id ?: null,
-            'remarks' => $request->remarks,
-            'status' => $request->status // Status (Pending, Closed) update karne ke liye
-        ]);
+        $inquiry->update($data);
 
         return redirect()->route('inquiries.index')->with('success', 'Inquiry updated successfully.');
     }
@@ -114,15 +92,26 @@ class InquiryController extends Controller
 
     public function bulkDelete(Request $request)
     {
-        $request->validate([
-            'ids' => 'required|array',
-            'ids.*' => 'exists:admission_inquiries,id'
+        $data = $request->validate([
+            'ids' => ['required', 'array', 'list', 'max:1000'],
+            'ids.*' => ['required', 'integer', 'distinct', 'min:1'],
         ]);
 
-        AdmissionInquiry::where('academy_id', \Illuminate\Support\Facades\Auth::user()->academy_id)
-            ->whereIn('id', $request->ids)
+        $deleted = AdmissionInquiry::where('academy_id', $request->user()->academy_id)
+            ->whereIntegerInRaw('id', $data['ids'])
             ->delete();
 
-        return back()->with('success', count($request->ids) . ' inquiries deleted successfully.');
+        return back()->with('success', "$deleted inquiries deleted successfully.");
+    }
+
+    private function inquiryRules(int $academyId): array
+    {
+        return [
+            'name' => 'required|string|max:255',
+            'father_name' => 'nullable|string|max:255',
+            'phone' => 'required|string|max:20',
+            'academic_class_id' => ['bail', 'nullable', 'integer', Rule::exists('academic_classes', 'id')->where('academy_id', $academyId)],
+            'remarks' => 'nullable|string|max:2000',
+        ];
     }
 }

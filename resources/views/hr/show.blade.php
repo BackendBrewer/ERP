@@ -14,7 +14,7 @@
                 <div class="portal-panel p-6 transition-colors text-center">
                     <div class="h-24 w-24 rounded-full bg-blue-100 dark:bg-blue-900/50 flex items-center justify-center mx-auto mb-4 border-2 border-blue-200 dark:border-blue-800 overflow-hidden">
                         @if($staff->photo)
-                            <img src="{{ asset('storage/' . $staff->photo) }}" alt="{{ $staff->name }}" class="h-full w-full object-cover">
+                            <img src="{{ route('photos.staff', $staff->id) }}" alt="{{ $staff->name }}" class="h-full w-full object-cover">
                         @else
                             <span class="text-3xl font-bold text-blue-600 dark:text-blue-300">
                                 {{ strtoupper(substr($staff->name, 0, 1)) }}

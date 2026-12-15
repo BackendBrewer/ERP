@@ -66,7 +66,7 @@ class AcademyManagementTest extends TestCase
             Permission::findOrCreate('view students'),
             Permission::findOrCreate('view inquiries'),
         ]);
-        $this->actingAs($principal);
+        $this->flushSession()->actingAs($principal);
         $inquiry = \App\Models\AdmissionInquiry::create(['academy_id' => $academy->id, 'name' => 'Preview Inquiry', 'phone' => '123']);
         $this->get(route('students.print'))->assertOk()->assertSee(asset('storage/'.$updated->letterhead))
             ->assertDontSee(asset('storage/'.$updated->logo));
@@ -75,13 +75,13 @@ class AcademyManagementTest extends TestCase
         $this->post(route('inquiries.print', ['pdf' => 1]), ['ids' => (string) $inquiry->id])
             ->assertOk()->assertHeader('Content-Type', 'application/pdf');
 
-        $this->actingAs($admin)->put(route('superadmin.academies.update', $academy), [
+        $this->flushSession()->actingAs($admin)->put(route('superadmin.academies.update', $academy), [
             'academy_name' => 'North Campus',
             'remove_letterhead' => '1',
         ])->assertRedirect($details)->assertSessionHasNoErrors();
         $this->assertNull($academy->fresh()->letterhead);
         $disk->assertMissing($updated->letterhead);
-        $this->actingAs($principal->fresh())->post(route('inquiries.print'), ['ids' => (string) $inquiry->id])->assertOk()
+        $this->flushSession()->actingAs($principal->fresh())->post(route('inquiries.print'), ['ids' => (string) $inquiry->id])->assertOk()
             ->assertSee('src="'.asset('storage/'.$academy->logo).'"', false)
             ->assertSee($updated->name)->assertSee($updated->address)->assertSee($updated->contact)
             ->assertDontSee(asset('storage/'.$updated->letterhead));

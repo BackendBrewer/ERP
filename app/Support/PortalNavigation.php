@@ -46,7 +46,7 @@ class PortalNavigation
             $items[] = ['leaves.index', 'Manage Leaves', 'calendar', 'leaves.*'];
         }
 
-        if ($leadership) {
+        if ($leadership || $user->can('manage settings')) {
             $items[] = ['settings.academy', 'Settings', 'gear', 'settings.academy'];
         }
 

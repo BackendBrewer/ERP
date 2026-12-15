@@ -7,6 +7,7 @@ use App\Models\AcademicClass;
 use App\Models\Section;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 
 class ClassController extends Controller
 {
@@ -18,13 +19,9 @@ class ClassController extends Controller
 
     public function storeClass(Request $request)
     {
-        $request->validate([
-            'name' => 'required|string|max:255'
-        ]);
-
         AcademicClass::create([
+            ...$request->validate($this->classRules()),
             'academy_id' => Auth::user()->academy_id,
-            'name' => $request->name
         ]);
 
         return back()->with('success', 'Class successfully create ho gayi.');
@@ -33,16 +30,12 @@ class ClassController extends Controller
     public function storeSection(Request $request)
     {
         $request->validate([
-            'academic_class_id' => 'required|exists:academic_classes,id',
+            'academic_class_id' => ['bail', 'required', 'integer', Rule::exists('academic_classes', 'id')->where('academy_id', $request->user()->academy_id)],
             'name' => 'required|string|max:255'
         ]);
 
-        $class = AcademicClass::where('id', $request->academic_class_id)
-                              ->where('academy_id', Auth::user()->academy_id)
-                              ->firstOrFail();
-
         Section::create([
-            'academic_class_id' => $class->id,
+            'academic_class_id' => $request->academic_class_id,
             'name' => $request->name
         ]);
 
@@ -58,9 +51,7 @@ class ClassController extends Controller
     public function updateClass(Request $request, $id)
     {
         $class = AcademicClass::where('academy_id', Auth::user()->academy_id)->findOrFail($id);
-        $request->validate(['name' => 'required|string|max:255']);
-        
-        $class->update(['name' => $request->name]);
+        $class->update($request->validate($this->classRules()));
         return redirect()->route('classes.index')->with('success', 'Class name successfully update ho gaya.');
     }
 
@@ -82,44 +73,13 @@ class ClassController extends Controller
         return back()->with('success', 'Section delete ho gaya hai.');
     }
 
-    public function store(Request $request)
+    private function classRules(): array
     {
-        $request->validate([
-            'name'                => 'required|string|max:255',
-            'start_time'          => 'nullable',
-            'end_time'            => 'nullable',
-            'late_margin_minutes' => 'required|integer|min:0',
-        ]);
-
-        AcademicClass::create([
-            'academy_id'          => Auth::user()->academy_id,
-            'name'                => $request->name,
-            'start_time'          => $request->start_time,
-            'end_time'            => $request->end_time,
-            'late_margin_minutes' => $request->late_margin_minutes,
-        ]);
-
-        return back()->with('success', 'Class created successfully with timings!');
-    }
-
-    public function update(Request $request, $id)
-    {
-        $request->validate([
-            'name'                => 'required|string|max:255',
-            'start_time'          => 'nullable',
-            'end_time'            => 'nullable',
-            'late_margin_minutes' => 'required|integer|min:0',
-        ]);
-
-        $class = AcademicClass::where('academy_id', Auth::user()->academy_id)->findOrFail($id);
-        
-        $class->update([
-            'name'                => $request->name,
-            'start_time'          => $request->start_time,
-            'end_time'            => $request->end_time,
-            'late_margin_minutes' => $request->late_margin_minutes,
-        ]);
-
-        return redirect()->route('classes.index')->with('success', 'Class updated successfully!');
+        return [
+            'name' => 'required|string|max:255',
+            'start_time' => 'sometimes|nullable|date_format:H:i,H:i:s',
+            'end_time' => 'sometimes|nullable|date_format:H:i,H:i:s',
+            'late_margin_minutes' => 'sometimes|required|integer|between:0,1440',
+        ];
     }
 }

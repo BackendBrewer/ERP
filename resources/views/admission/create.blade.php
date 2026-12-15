@@ -197,34 +197,32 @@
             const feeInput = document.getElementById('tuition_fee');
             
             // 1. AJAX CALL ON CLASS CHANGE
-            classSelect.addEventListener('change', function() {
-                let classId = this.value;
-                if(!classId) return;
-
-                // API se data load ho raha h
-                fetch(@js(route('admission.class-data', ['id' => '__class__'])).replace('__class__', encodeURIComponent(classId)))
-                    .then(response => response.json())
-                    .then(data => {
-                        // Populate Sections
-                        sectionSelect.innerHTML = '<option value="">Select Section</option>';
-                        data.sections.forEach(sec => {
-                            let selected = (sectionSelect.dataset.selected == sec.id) ? 'selected' : '';
-                            sectionSelect.innerHTML += `<option value="${sec.id}" ${selected}>${sec.name}</option>`;
-                        });
-
-                        // Populate Groups
-                        groupSelect.innerHTML = '<option value="">Select Class Group</option>';
-                        data.groups.forEach(grp => {
-                            let selected = (groupSelect.dataset.selected == grp.id) ? 'selected' : '';
-                            groupSelect.innerHTML += `<option value="${grp.id}" ${selected}>${grp.name}</option>`;
-                        });
-
-                        // Set Monthly Fee (if it's a new admission)
-                        @if(!isset($student))
-                            feeInput.value = data.defaultFee;
-                            calculateNetCharges();
-                        @endif
-                    });
+            const classUrl = @js(route('admission.class-data', ['id' => '__class__']));
+            let pending;
+            classSelect.addEventListener('change', async function() {
+                pending?.abort();
+                const load = pending = new AbortController();
+                sectionSelect.replaceChildren(new Option('Select Section', ''));
+                groupSelect.replaceChildren(new Option('Select Class Group', ''));
+                if (!this.value) return;
+                try {
+                    const response = await fetch(classUrl.replace('__class__', encodeURIComponent(this.value)), {signal: load.signal});
+                    if (!response.ok) throw new Error('Class options unavailable');
+                    const data = await response.json();
+                    if (load.signal.aborted) return;
+                    for (const [select, options] of [[sectionSelect, data.sections], [groupSelect, data.groups]]) {
+                        for (const option of options) {
+                            select.add(new Option(option.name, option.id, false, select.dataset.selected === String(option.id)));
+                        }
+                        delete select.dataset.selected;
+                    }
+                    @if(!isset($student))
+                        feeInput.value = data.defaultFee;
+                        calculateNetCharges();
+                    @endif
+                } catch (error) {
+                    if (!load.signal.aborted) groupSelect.options[0].text = 'Could not load class groups';
+                }
             });
 
             // Auto-trigger AJAX call if class is already selected (For Edit Mode)

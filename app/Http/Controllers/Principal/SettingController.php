@@ -20,9 +20,9 @@ class SettingController extends Controller
         $request->validate([
             'default_staff_in_time'  => 'nullable|date_format:H:i',
             'default_staff_out_time' => 'nullable|date_format:H:i',
-            'latitude'               => 'nullable|string',
-            'longitude'              => 'nullable|string',
-            'allowed_radius'         => 'required|integer|min:10',
+            'latitude'               => 'nullable|numeric|between:-90,90',
+            'longitude'              => 'nullable|numeric|between:-180,180',
+            'allowed_radius'         => 'required|integer|between:10,65535',
             'principal_is_employee'  => 'required|boolean',
         ]);
 

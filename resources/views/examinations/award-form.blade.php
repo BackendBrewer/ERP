@@ -82,7 +82,7 @@
                                     <tr>
                                         <td><input type="checkbox" name="excluded[{{ $student->id }}]" value="1" aria-label="Exclude {{ $student->name }}"
                                             @checked(old('award_form') ? old('excluded.'.$student->id) : $mark?->excluded)></td>
-                                        <td>@if($student->photo)<img class="h-9 w-9 rounded object-cover" src="{{ asset('storage/'.$student->photo) }}" alt="" loading="lazy">@endif</td>
+                                        <td>@if($student->photo)<img class="h-9 w-9 rounded object-cover" src="{{ route('photos.students', $student->id) }}" alt="" loading="lazy">@endif</td>
                                         <td>{{ $student->roll_number }}</td><td>{{ $student->name }}</td><td>{{ $student->father_name }}</td>
                                         <td><input name="marks[{{ $student->id }}]" type="number" min="-1" max="{{ $paper->max_marks }}" step=".01" class="w-24"
                                             aria-label="Marks for {{ $student->name }}" value="{{ old('marks.'.$student->id, $mark?->absent ? -1 : $mark?->marks) }}"></td>

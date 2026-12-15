@@ -15,9 +15,11 @@
                 <button type="button" onclick="previewSelected()" class="portal-action portal-action-secondary font-medium px-4 py-2 text-sm transition">
                     Preview Selected for Print
                 </button>
+                @canany(['manage inquiries', 'manage admissions'])
                 <a href="{{ route('inquiries.create') }}" class="portal-action portal-action-primary font-medium px-4 py-2 text-sm transition">
                     + New Inquiry
                 </a>
+                @endcanany
             </div>
         </div>
 
@@ -29,12 +31,14 @@
             @csrf
             
             <!-- Bulk Delete Button (Hidden by default, shown when checkboxes are selected) -->
+            @can('manage inquiries')
             <div id="bulk-actions" class="portal-toolbar hidden mb-4 no-print p-3 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 rounded-md">
                 <span class="text-sm font-semibold text-red-700 dark:text-red-300"><span id="selected-count">0</span> inquiries selected</span>
                 <button type="submit" onclick="return confirm('Are you sure you want to delete selected inquiries?');" class="portal-action portal-action-danger text-xs font-bold px-4 py-2">
                     Delete Selected
                 </button>
             </div>
+            @endcan
 
             <div id="print-area" tabindex="0" role="region" aria-label="Admission inquiries table" class="portal-table-scroll portal-panel overflow-x-auto w-full transition-colors">
 
@@ -71,7 +75,9 @@
                                     @if($inq->status !== 'Admitted' && auth()->user()->can('manage admissions'))
                                         <a href="{{ route('admission.create', ['inquiry_id' => $inq->id]) }}" class="text-green-600 dark:text-green-400 hover:text-green-800 dark:hover:text-green-300 bg-green-50 dark:bg-green-950/40 px-2 py-1 rounded text-xs border border-green-200 dark:border-green-900 font-bold">Convert</a>
                                     @endif
-                                    <a href="{{ route('inquiries.edit', $inq->id) }}" class="text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 text-xs font-semibold">Edit</a>
+                                    @canany(['manage inquiries', 'manage admissions'])
+                                        <a href="{{ route('inquiries.edit', $inq->id) }}" class="text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 text-xs font-semibold">Edit</a>
+                                    @endcanany
                                 </td>
                             </tr>
                         @empty
@@ -83,6 +89,7 @@
                 </table>
             </div>
         </form>
+        <div class="mt-4">{{ $inquiries->links() }}</div>
     </div>
 
     <!-- JAVASCRIPT FOR SELECT ALL & PRINT -->
@@ -94,6 +101,7 @@
             const selectedCount = document.getElementById('selected-count');
 
             function updateBulkActionsVisibility() {
+                if (!bulkActions) return;
                 const checkedCount = document.querySelectorAll('.inquiry-checkbox:checked').length;
                 selectedCount.textContent = checkedCount;
                 if (checkedCount > 0) {

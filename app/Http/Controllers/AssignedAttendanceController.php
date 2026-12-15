@@ -17,8 +17,6 @@ use stdClass;
 
 class AssignedAttendanceController extends Controller
 {
-    private const ATTENDANCE_STATUSES = ['Present', 'Absent', 'Leave', 'Late'];
-
     public function index(Request $request): View
     {
         $data = $request->validate([
@@ -31,9 +29,9 @@ class AssignedAttendanceController extends Controller
 
         $date = $data['date'] ?? today()->toDateString();
         $students = $this->students($request, $assignment)->orderBy('roll_number')->orderBy('id')->get();
-        $statuses = self::ATTENDANCE_STATUSES;
+        $statuses = Attendance::STATUSES;
         $recorded = Attendance::where('academy_id', $request->user()->academy_id)
-            ->whereIn('student_id', $students->modelKeys())->whereDate('date', $date)->pluck('status', 'student_id');
+            ->whereIntegerInRaw('student_id', $students->modelKeys())->onDay($date)->pluck('status', 'student_id');
 
         $routePrefix = $this->routePrefix($request);
 
@@ -45,28 +43,33 @@ class AssignedAttendanceController extends Controller
         $data = $request->validate([
             'assignment' => ['required', 'integer'],
             'date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
-            'attendance' => ['required', 'array'],
-            'attendance.*' => ['nullable', Rule::in(self::ATTENDANCE_STATUSES)],
+            'attendance' => ['required', 'array', 'max:2000'],
+            'attendance.*' => ['nullable', Rule::in(Attendance::STATUSES)],
         ]);
         $statuses = array_filter($data['attendance'], fn ($status) => $status !== null);
 
         DB::transaction(function () use ($request, $data, $statuses) {
             $assignment = $this->authorizedAssignment($request, $data['assignment']);
-            $students = $this->students($request, $assignment)->whereKey(array_keys($statuses))->get();
+            $students = $this->students($request, $assignment)->whereIntegerInRaw('id', array_keys($statuses))
+                ->orderBy('id')->lockForUpdate()->get(['id', 'academy_id', 'academic_class_id', 'section_id']);
             abort_if(array_diff(array_keys($statuses), $students->modelKeys()) !== [], 403);
+            $existing = Attendance::whereIntegerInRaw('student_id', $students->modelKeys())->onDay($data['date'])
+                ->get(['student_id', 'academy_id', 'date']);
+            abort_if($existing->contains(fn ($row) => (int) $row->academy_id !== (int) $request->user()->academy_id), 409);
+            $dates = $existing->keyBy('student_id');
 
-            if ($students->isNotEmpty()) {
-                Attendance::upsert($students->map(fn (Student $student) => [
+            foreach ($students->chunk(75) as $batch) {
+                Attendance::upsert($batch->map(fn (Student $student) => [
                     'academy_id' => $student->academy_id,
                     'student_id' => $student->id,
                     'academic_class_id' => $student->academic_class_id,
                     'section_id' => $student->section_id,
-                    'date' => $data['date'],
+                    'date' => $dates->get($student->id)?->getRawOriginal('date') ?? $data['date'],
                     'status' => $statuses[$student->id],
                     'marked_by' => $request->user()->id,
                 ])->all(), ['student_id', 'date'], ['academic_class_id', 'section_id', 'status', 'marked_by']);
             }
-        });
+        }, 3);
 
         return redirect()->route($this->routePrefix($request).'.index', ['assignment' => $data['assignment'], 'date' => $data['date']])
             ->with('success', $statuses ? 'Attendance saved.' : 'No attendance selected.');

@@ -17,7 +17,7 @@ class EnsureAcademyIsEnabled
             $request->session()->regenerateToken();
 
             return redirect()->route('login')->withErrors([
-                'email' => 'Your academy is unavailable. Contact your administrator.',
+                'email' => 'Your account or academy is unavailable. Contact your administrator.',
             ]);
         }
 

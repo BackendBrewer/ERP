@@ -6,6 +6,7 @@ use App\Models\Attendance;
 use App\Models\Student;
 use App\Support\ExaminationAccess;
 use App\Support\ReportPreview;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 
 class AttendanceReportController extends Controller
@@ -29,14 +30,14 @@ class AttendanceReportController extends Controller
         $absentOnly = ($data['filter'] ?? 'all') === 'absent';
         $rows = collect();
         if ($section) {
-            $records = Attendance::where('academy_id', $user->academy_id)->whereDate('date', $date)
+            $records = Attendance::where('academy_id', $user->academy_id)->onDay($date)
                 ->where('academic_class_id', $section->class_id)
                 ->where(fn ($query) => $query->where('section_id', $section->id)->orWhereNull('section_id'));
             $rows = Student::query()->leftJoinSub($records, 'daily', 'daily.student_id', '=', 'students.id')
                 ->where('students.academy_id', $user->academy_id)->where('students.academic_class_id', $section->class_id)
                 ->where('students.section_id', $section->id)
                 ->where(fn ($query) => $query->where(fn ($active) => $active->where('students.status', 'Active')
-                    ->whereDate('students.attendance_start_date', '<=', $date))->orWhereNotNull('daily.id'))
+                    ->where('students.attendance_start_date', '<', CarbonImmutable::parse($date)->addDay()->toDateString()))->orWhereNotNull('daily.id'))
                 ->when($absentOnly, fn ($query) => $query->where('daily.status', 'Absent'))
                 ->orderBy('students.roll_number')->orderBy('students.id')
                 ->get(['students.roll_number', 'students.name', 'daily.status as attendance_status']);

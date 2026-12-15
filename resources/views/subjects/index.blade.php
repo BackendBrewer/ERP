@@ -19,6 +19,7 @@
                     @endif
 
                     <div class="portal-panel p-6 transition-colors">
+                        @can('manage subjects')
                         <h3 class="text-lg font-bold text-gray-900 dark:text-white mb-4 border-b border-gray-100 dark:border-gray-800 pb-2">Add Master Subject</h3>
                         <form action="{{ route('subjects.store') }}" method="POST">
                             @csrf
@@ -28,6 +29,7 @@
                             </div>
                             <button type="submit" class="portal-action portal-action-primary w-full px-4 py-2 transition">Save Subject</button>
                         </form>
+                        @endcan
 
                         <div class="portal-inset mt-4 max-h-40 overflow-y-auto border border-gray-200 dark:border-gray-800 rounded p-2">
                             <p class="text-xs font-bold text-gray-500 dark:text-gray-400 mb-2 uppercase">Available Subjects</p>
@@ -43,6 +45,7 @@
                 </div>
 
                 <!-- Right Side: Create Subject Group -->
+                @can('manage subjects')
                 <div class="portal-panel md:col-span-2 p-6 transition-colors">
                     <h3 class="text-lg font-bold text-gray-900 dark:text-white mb-4 border-b border-gray-100 dark:border-gray-800 pb-2">Create Subject Group & Map</h3>
                     
@@ -81,6 +84,7 @@
                         </button>
                     </form>
                 </div>
+                @endcan
 
                 <!-- Bottom: Group Directory -->
                 <div class="portal-panel md:col-span-3 p-6 mt-2 transition-colors">
@@ -93,10 +97,12 @@
                                         <span class="text-xs font-bold bg-blue-100 dark:bg-blue-900/60 text-blue-800 dark:text-blue-300 px-2 py-0.5 rounded">{{ $group->academicClass->name ?? 'N/A' }}</span>
                                         <h4 class="font-bold text-gray-900 dark:text-white mt-1">{{ $group->name }}</h4>
                                     </div>
+                                    @can('manage subjects')
                                     <form action="{{ route('subject-groups.destroy', $group->id) }}" method="POST" onsubmit="return confirm('Delete this group?');">
                                         @csrf @method('DELETE')
                                         <button type="submit" class="text-red-500 hover:text-red-700 font-bold">&times;</button>
                                     </form>
+                                    @endcan
                                 </div>
                                 <div class="flex flex-wrap gap-1 mt-3">
                                     @foreach($group->subjects as $mappedSub)

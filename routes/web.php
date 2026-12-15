@@ -17,6 +17,7 @@ use App\Http\Controllers\Principal\SettingController;
 use App\Http\Controllers\Principal\StudentAttendanceController;
 use App\Http\Controllers\Principal\StudentController;
 use App\Http\Controllers\Principal\SubjectController;
+use App\Http\Controllers\PortalPhotoController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\TeacherActionController;
 use App\Http\Middleware\EnsureAcademyAttendanceAccess;
@@ -35,8 +36,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
-    Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
-    Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+    Route::patch('/profile', [ProfileController::class, 'update'])->middleware('role:Superadmin')->name('profile.update');
+    Route::delete('/profile', [ProfileController::class, 'destroy'])->middleware('role:Superadmin')->name('profile.destroy');
+    Route::get('/photos/students/{id}', [PortalPhotoController::class, 'student'])->middleware('academy')->whereNumber('id')->name('photos.students');
+    Route::get('/photos/staff/{id}', [PortalPhotoController::class, 'staff'])->whereNumber('id')->name('photos.staff');
 
     // Role Specific Dashboards
     Route::get('/principal/dashboard', [DashboardController::class, 'show'])->name('principal.dashboard')->middleware('role:Principal');
@@ -45,21 +48,21 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/reception_coordinator/dashboard', [DashboardController::class, 'show'])->name('coordinator.reception_dashboard')->middleware('role:Reception Coordinator');
     Route::get('/teacher/dashboard', [DashboardController::class, 'show'])->name('teacher.dashboard')->middleware('role:Teacher');
     Route::get('/announcements', [ClassAnnouncementController::class, 'index'])->name('announcements.index');
-    Route::get('/attendance/reports', [AttendanceReportController::class, 'index'])->name('attendance.report');
+    Route::get('/attendance/reports', [AttendanceReportController::class, 'index'])->middleware('throttle:reports')->name('attendance.report');
     Route::prefix('examinations')->name('examinations.')->group(function () {
         Route::get('/', [ExaminationController::class, 'index'])->name('index');
         Route::get('/award-lists/add', [ExaminationController::class, 'awardForm'])->name('awards.create');
         Route::post('/award-lists', [ExaminationController::class, 'storeAward'])->name('awards.store');
         Route::get('/process', [ExaminationController::class, 'processForm'])->name('process');
         Route::post('/process', [ExaminationController::class, 'process'])->name('process.store');
-        Route::get('/result-cards', [ExaminationReportController::class, 'cards'])->name('cards');
-        Route::post('/result-cards/print', [ExaminationReportController::class, 'cards'])->name('cards.print');
-        Route::get('/result-sheet', [ExaminationReportController::class, 'sheet'])->name('sheet');
+        Route::get('/result-cards', [ExaminationReportController::class, 'cards'])->middleware('throttle:reports')->name('cards');
+        Route::post('/result-cards/print', [ExaminationReportController::class, 'cards'])->middleware('throttle:reports')->name('cards.print');
+        Route::get('/result-sheet', [ExaminationReportController::class, 'sheet'])->middleware('throttle:reports')->name('sheet');
         Route::get('/result-sms', [ExaminationReportController::class, 'sms'])->name('sms');
         Route::post('/result-sms', [ExaminationReportController::class, 'send'])->middleware('throttle:10,1')->name('sms.send');
         Route::post('/', [ExaminationController::class, 'store'])->name('store');
         Route::get('/{exam}', [ExaminationController::class, 'show'])->whereNumber('exam')->name('show');
-        Route::get('/{exam}/print', [ExaminationController::class, 'print'])->whereNumber('exam')->name('print');
+        Route::get('/{exam}/print', [ExaminationController::class, 'print'])->middleware('throttle:reports')->whereNumber('exam')->name('print');
         Route::post('/{exam}/papers', [ExaminationController::class, 'addPaper'])->whereNumber('exam')->name('papers.store');
         Route::put('/{exam}/papers/{paper}', [ExaminationController::class, 'saveMarks'])->whereNumber(['exam', 'paper'])->name('marks.update');
         Route::delete('/{exam}/papers/{paper}', [ExaminationController::class, 'deletePaper'])->whereNumber(['exam', 'paper'])->name('awards.destroy');
@@ -79,7 +82,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/attendance', [AssignedAttendanceController::class, 'store'])->name('attendance.store');
     });
 
-    Route::middleware('permission:view staff')->group(function () {
+    Route::middleware(['academy', 'permission:view staff'])->group(function () {
         Route::get('/hr', [HRController::class, 'index'])->name('hr.index');
         Route::get('/hr/{id}', [HRController::class, 'show'])->name('hr.show');
 
@@ -112,63 +115,75 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     // 2. Classes & Sections
-    Route::middleware(['permission:view classes'])->group(function () {
+    Route::middleware(['academy', 'permission:view classes'])->group(function () {
         Route::get('/classes', [ClassController::class, 'index'])->name('classes.index');
-        Route::post('/classes', [ClassController::class, 'storeClass'])->name('classes.store');
-        Route::post('/sections', [ClassController::class, 'storeSection'])->name('sections.store');
-        Route::get('/classes/{id}/edit', [ClassController::class, 'editClass'])->name('classes.edit');
-        Route::put('/classes/{id}', [ClassController::class, 'updateClass'])->name('classes.update');
-        Route::delete('/classes/{id}', [ClassController::class, 'destroyClass'])->name('classes.destroy');
-        Route::delete('/sections/{id}', [ClassController::class, 'destroySection'])->name('sections.destroy');
+        Route::middleware('permission:manage classes')->group(function () {
+            Route::post('/classes', [ClassController::class, 'storeClass'])->name('classes.store');
+            Route::post('/sections', [ClassController::class, 'storeSection'])->name('sections.store');
+            Route::get('/classes/{id}/edit', [ClassController::class, 'editClass'])->whereNumber('id')->name('classes.edit');
+            Route::put('/classes/{id}', [ClassController::class, 'updateClass'])->whereNumber('id')->name('classes.update');
+            Route::delete('/classes/{id}', [ClassController::class, 'destroyClass'])->whereNumber('id')->name('classes.destroy');
+            Route::delete('/sections/{id}', [ClassController::class, 'destroySection'])->whereNumber('id')->name('sections.destroy');
+        });
     });
 
     // 3. Subjects & Groups
-    Route::middleware(['permission:view subjects'])->group(function () {
+    Route::middleware(['academy', 'permission:view subjects'])->group(function () {
         Route::get('/subjects', [SubjectController::class, 'index'])->name('subjects.index');
-        Route::post('/subjects', [SubjectController::class, 'storeSubject'])->name('subjects.store');
-        Route::post('/subject-groups', [SubjectController::class, 'storeGroup'])->name('subject-groups.store');
-        Route::delete('/subject-groups/{id}', [SubjectController::class, 'destroyGroup'])->name('subject-groups.destroy');
+        Route::middleware('permission:manage subjects')->group(function () {
+            Route::post('/subjects', [SubjectController::class, 'storeSubject'])->name('subjects.store');
+            Route::post('/subject-groups', [SubjectController::class, 'storeGroup'])->name('subject-groups.store');
+            Route::delete('/subject-groups/{id}', [SubjectController::class, 'destroyGroup'])->whereNumber('id')->name('subject-groups.destroy');
+        });
     });
 
     // 4. Admissions
-    Route::middleware(['permission:manage admissions'])->group(function () {
+    Route::middleware(['academy', 'permission:manage admissions'])->group(function () {
         Route::get('/admission/new', [AdmissionController::class, 'create'])->name('admission.create');
         Route::post('/admission/new', [AdmissionController::class, 'store'])->name('admission.store');
     });
 
     Route::get('/api/class-data/{id}', [AdmissionController::class, 'getClassData'])
-        ->middleware('permission:manage admissions|view students')->name('admission.class-data');
+        ->middleware(['academy', 'permission:manage admissions|view students'])->whereNumber('id')->name('admission.class-data');
 
     // 5. Students Directory
-    Route::middleware(['permission:view students'])->group(function () {
+    Route::middleware(['academy', 'permission:view students'])->group(function () {
         Route::get('students/find', [StudentController::class, 'find'])->name('students.find');
         Route::get('/students', [StudentController::class, 'index'])->name('students.index');
-        Route::get('/students/export-contacts', [StudentController::class, 'exportContacts'])->name('students.export');
-        Route::get('/students/live-search', [StudentController::class, 'liveSearch'])->name('students.liveSearch');
-        Route::post('/students/{id}/status', [StudentController::class, 'updateStatus'])->name('students.updateStatus');
+        Route::get('/students/export-contacts', [StudentController::class, 'exportContacts'])->middleware('throttle:reports')->name('students.export');
+        Route::get('/students/live-search', [StudentController::class, 'liveSearch'])->middleware('throttle:live-search')->name('students.liveSearch');
+        Route::post('/students/{id}/status', [StudentController::class, 'updateStatus'])->middleware('permission:edit students')->whereNumber('id')->name('students.updateStatus');
         Route::post('/students/bulk-actions', [StudentController::class, 'bulkActions'])->name('students.bulkActions');
-        Route::get('/students/print', [StudentController::class, 'printList'])->name('students.print');
-        Route::post('/students/print', [StudentController::class, 'printList'])->name('students.print.selected');
-        Route::post('/students', [AdmissionController::class, 'store'])->name('students.store');
-        Route::resource('students', StudentController::class)->except('store');
+        Route::get('/students/print', [StudentController::class, 'printList'])->middleware('throttle:reports')->name('students.print');
+        Route::post('/students/print', [StudentController::class, 'printList'])->middleware('throttle:reports')->name('students.print.selected');
+        Route::get('/students/create', [StudentController::class, 'create'])->middleware('permission:manage admissions|create students')->name('students.create');
+        Route::post('/students', [AdmissionController::class, 'store'])->middleware('permission:manage admissions|create students')->name('students.store');
+        Route::get('/students/{student}', [StudentController::class, 'show'])->whereNumber('student')->name('students.show');
+        Route::get('/students/{student}/edit', [StudentController::class, 'edit'])->middleware('permission:edit students')->whereNumber('student')->name('students.edit');
+        Route::match(['PUT', 'PATCH'], '/students/{student}', [StudentController::class, 'update'])->middleware('permission:edit students')->whereNumber('student')->name('students.update');
+        Route::delete('/students/{student}', [StudentController::class, 'destroy'])->middleware('permission:delete students')->whereNumber('student')->name('students.destroy');
     });
 
     // 6. Admission Inquiries
-    Route::middleware(['permission:view inquiries'])->group(function () {
+    Route::middleware(['academy', 'permission:view inquiries'])->group(function () {
         Route::get('/inquiries', [InquiryController::class, 'index'])->name('inquiries.index');
-        Route::post('/inquiries/print', [InquiryController::class, 'printList'])->name('inquiries.print');
-        Route::get('/inquiries/new', [InquiryController::class, 'create'])->name('inquiries.create');
-        Route::post('/inquiries/new', [InquiryController::class, 'store'])->name('inquiries.store');
-        Route::get('/inquiries/{id}/edit', [InquiryController::class, 'edit'])->name('inquiries.edit');
-        Route::put('/inquiries/{id}', [InquiryController::class, 'update'])->name('inquiries.update');
-        Route::delete('/inquiries/{id}', [InquiryController::class, 'destroy'])->name('inquiries.destroy');
-        Route::post('/inquiries/bulk-delete', [InquiryController::class, 'bulkDelete'])->name('inquiries.bulkDelete');
+        Route::post('/inquiries/print', [InquiryController::class, 'printList'])->middleware('throttle:reports')->name('inquiries.print');
+        Route::middleware('permission:manage inquiries|manage admissions')->group(function () {
+            Route::get('/inquiries/new', [InquiryController::class, 'create'])->name('inquiries.create');
+            Route::post('/inquiries/new', [InquiryController::class, 'store'])->name('inquiries.store');
+            Route::get('/inquiries/{id}/edit', [InquiryController::class, 'edit'])->whereNumber('id')->name('inquiries.edit');
+            Route::put('/inquiries/{id}', [InquiryController::class, 'update'])->whereNumber('id')->name('inquiries.update');
+        });
+        Route::middleware('permission:manage inquiries')->group(function () {
+            Route::delete('/inquiries/{id}', [InquiryController::class, 'destroy'])->whereNumber('id')->name('inquiries.destroy');
+            Route::post('/inquiries/bulk-delete', [InquiryController::class, 'bulkDelete'])->name('inquiries.bulkDelete');
+        });
     });
 
 });
 
 // Superadmin Routes
-Route::middleware(['auth', 'role:Superadmin'])->group(function () {
+Route::middleware(['auth', 'verified', 'role:Superadmin'])->group(function () {
     Route::get('/superadmin/dashboard', [DashboardController::class, 'show'])->name('superadmin.dashboard');
     Route::get('/superadmin/academies', [AcademyController::class, 'index'])->name('superadmin.academies.index');
     Route::post('/superadmin/academies', [AcademyController::class, 'store'])->name('superadmin.academies.store');
@@ -185,15 +200,16 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/attendance/students', [StudentAttendanceController::class, 'store'])->name('attendance.store');
         Route::post('/attendance/students/scan', [StudentAttendanceController::class, 'scan'])->name('attendance.scan');
         Route::get('/attendance/proofread', [StudentAttendanceController::class, 'proofread'])->name('attendance.proofread');
-        Route::post('/attendance/send-sms', [StudentAttendanceController::class, 'sendSms'])->name('attendance.sendSms');
+        Route::post('/attendance/send-sms', [StudentAttendanceController::class, 'sendSms'])->middleware('throttle:10,1')->name('attendance.sendSms');
+        Route::get('/leaves', [LeaveController::class, 'index'])->name('leaves.index');
+        Route::post('/leaves', [LeaveController::class, 'store'])->name('leaves.store');
+        Route::put('/leaves/{id}/status', [LeaveController::class, 'updateStatus'])->whereNumber('id')->name('leaves.updateStatus');
     });
 
-    Route::get('/leaves', [LeaveController::class, 'index'])->name('leaves.index');
-    Route::post('/leaves', [LeaveController::class, 'store'])->name('leaves.store');
-    Route::put('/leaves/{id}/status', [LeaveController::class, 'updateStatus'])->name('leaves.updateStatus');
-
-    Route::get('/settings/academy', [SettingController::class, 'index'])->name('settings.academy');
-    Route::put('/settings/academy', [SettingController::class, 'update'])->name('settings.academy.update');
+    Route::middleware(['academy', 'role_or_permission:Principal|Vice Principal|manage settings'])->group(function () {
+        Route::get('/settings/academy', [SettingController::class, 'index'])->name('settings.academy');
+        Route::put('/settings/academy', [SettingController::class, 'update'])->name('settings.academy.update');
+    });
 });
 
 require __DIR__.'/auth.php';

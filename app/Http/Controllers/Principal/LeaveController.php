@@ -8,6 +8,7 @@ use App\Models\Student;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 
 class LeaveController extends Controller
 {
@@ -17,13 +18,19 @@ class LeaveController extends Controller
         $academyId = Auth::user()->academy_id;
         
         // Active students list for the dropdown
-        $students = Student::where('academy_id', $academyId)->where('status', 'Active')->get();
+        $students = Student::where('academy_id', $academyId)->where('status', 'Active')->orderBy('name')->get(['id', 'name', 'roll_number']);
         
         // Staff list for the dropdown
-        $staffs = User::where('academy_id', $academyId)->get();
+        $staffs = User::where('academy_id', $academyId)->where('is_active', true)->orderBy('name')->get(['id', 'name']);
 
         // Fetching leaves
-        $leaves = Leave::with(['leaveable', 'approvedBy'])
+        $leaves = Leave::with([
+            'leaveable' => fn ($relation) => $relation->constrain([
+                Student::class => fn ($query) => $query->where('academy_id', $academyId)->select('id', 'name'),
+                User::class => fn ($query) => $query->where('academy_id', $academyId)->select('id', 'name'),
+            ]),
+            'approvedBy' => fn ($query) => $query->where('academy_id', $academyId)->select('id', 'name'),
+        ])
                        ->where('academy_id', $academyId)
                        ->latest()
                        ->paginate(15);
@@ -34,22 +41,24 @@ class LeaveController extends Controller
     // 2. STORE NEW LEAVE
     public function store(Request $request)
     {
-        $request->validate([
+        $data = $request->validate([
             'applicant_type' => 'required|in:student,staff',
             'applicant_id'   => 'required|integer',
-            'start_date'     => 'required|date',
-            'end_date'       => 'required|date|after_or_equal:start_date',
+            'start_date'     => 'required|date_format:Y-m-d',
+            'end_date'       => 'required|date_format:Y-m-d|after_or_equal:start_date',
             'type'           => 'required|in:Sick,Urgent,Casual,Other',
+            'reason'         => 'nullable|string|max:2000',
         ]);
 
         $academyId = Auth::user()->academy_id;
 
         // Polymorphic logic
-        $leaveable_type = $request->applicant_type == 'student' ? Student::class : User::class;
+        $leaveableType = $data['applicant_type'] === 'student' ? Student::class : User::class;
+        $leaveableType::where('academy_id', $academyId)->findOrFail($data['applicant_id']);
 
         Leave::create([
             'academy_id'     => $academyId,
-            'leaveable_type' => $leaveable_type,
+            'leaveable_type' => $leaveableType,
             'leaveable_id'   => $request->applicant_id,
             'start_date'     => $request->start_date,
             'end_date'       => $request->end_date,
@@ -65,10 +74,11 @@ class LeaveController extends Controller
     // 3. UPDATE LEAVE STATUS (Approve/Reject)
     public function updateStatus(Request $request, $id)
     {
+        $data = $request->validate(['status' => ['required', Rule::in(['Pending', 'Approved', 'Rejected'])]]);
         $leave = Leave::where('academy_id', Auth::user()->academy_id)->findOrFail($id);
         
         $leave->update([
-            'status' => $request->status,
+            'status' => $data['status'],
             'approved_by' => Auth::id()
         ]);
 

@@ -45,7 +45,6 @@
             const template = document.getElementById('student-result');
             const searchUrl = @js(route('students.liveSearch'));
             const studentUrl = @js(url('students'));
-            const photoUrl = @js(asset('storage'));
             let timer;
             let current;
 
@@ -66,7 +65,7 @@
                     const image = document.createElement('img');
                     image.alt = '';
                     image.addEventListener('load', () => avatar.replaceChildren(image), { once: true });
-                    image.src = photoUrl + '/' + student.photo.split('/').map(encodeURIComponent).join('/');
+                    image.src = student.photo;
                 }
 
                 return item;

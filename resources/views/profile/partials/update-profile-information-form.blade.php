@@ -53,6 +53,12 @@
                 @endif
             </div>
 
+            <div>
+                <x-input-label for="profile-current-password" value="Current password to change your email" class="dark:text-gray-300" />
+                <x-text-input id="profile-current-password" name="current_password" type="password" class="mt-1 block w-full dark:bg-gray-800 dark:border-gray-700 dark:text-white" autocomplete="current-password" />
+                <x-input-error class="mt-2" :messages="$errors->get('current_password')" />
+            </div>
+
             <div class="flex items-center gap-4">
                 <x-primary-button class="portal-action portal-action-primary">{{ __('Save') }}</x-primary-button>
 

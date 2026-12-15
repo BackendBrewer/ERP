@@ -83,7 +83,7 @@
                         </label>
                         <label class="col-span-full block text-sm text-gray-300">
                             Password
-                            <input class="mt-1 w-full" type="password" name="principal_password" autocomplete="new-password" minlength="8" required>
+                            <input class="mt-1 w-full" type="password" name="principal_password" autocomplete="new-password" minlength="12" required>
                         </label>
                     </div>
                 </fieldset>

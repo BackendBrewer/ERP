@@ -121,6 +121,7 @@
                     </tbody>
                 </table>
             </div>
+            <div class="px-4 py-3">{{ $staff->links() }}</div>
         </div>
 
         @if ($canCreateStaff)
@@ -159,7 +160,7 @@
                             <div>
                                 <label for="staff-password" class="{{ $labelClasses }}">Password *</label>
                                 <input id="staff-password" type="password" name="password" autocomplete="new-password"
-                                       class="{{ $inputClasses }}" minlength="8" required>
+                                       class="{{ $inputClasses }}" minlength="12" required>
                             </div>
 
                             <div>

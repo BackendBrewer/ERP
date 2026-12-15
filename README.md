@@ -7,6 +7,16 @@
 <a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
 </p>
 
+## ERP production rollout
+
+- Serve only the `public` directory over HTTPS. Set `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL` to the canonical HTTPS URL, and `SESSION_SECURE_COOKIE=true`. Keep the existing `APP_KEY` when upgrading an installation. Keep `AUTH_SELF_REGISTRATION=false` for staff-only portals. Configure the reverse proxy to preserve the canonical host if there is one.
+- Build assets with `npm ci --ignore-scripts` and `npm run build`. Install PHP packages with `composer install --no-dev --optimize-autoloader`. From the new release, run `php artisan migrate --force`, `php artisan db:seed --class=PermissionSeeder --force`, and `php artisan optimize`.
+- Run `php artisan erp:protect-photos` after backing up existing uploads. This moves existing student and staff photos into private storage after verifying the copies. Serve academy branding from the existing public storage link. On non-Apache servers, block direct access to `/storage/student_photos/` and `/storage/staff_photos/` during rollout and purge any cached copies.
+- Rotate the password and revoke active sessions for any superadmin created by the old default seeder. For a new installation, seed roles and permissions with `php artisan db:seed --force`, then create the account interactively with `php artisan erp:create-superadmin admin@example.com "ERP Administrator"`.
+- Review staff grants for `manage classes`, `manage subjects`, `edit students`, `delete students`, and `manage inquiries`. Read permissions give access to the module. The corresponding write permission authorizes changes. `manage admissions` also grants inquiry creation and editing to users who can view inquiries.
+- Set `AUTH_REQUIRE_VERIFIED_EMAIL=true` after mail delivery is configured and verified. Provisioned staff who have yet to confirm their address will be prompted to request a verification link. Self-registered users always verify their address before accessing the portal.
+- Set `ATTENDANCE_SMS_URL` and `ATTENDANCE_SMS_TOKEN` to an HTTPS gateway that accepts the same bearer token and JSON request format as the result SMS gateway. Attendance records are marked sent only when the gateway accepts the message.
+
 ## About Laravel
 
 Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:

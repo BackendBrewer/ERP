@@ -1,6 +1,9 @@
 <?php
 
 use App\Http\Middleware\EnsureAcademyIsEnabled;
+use App\Http\Middleware\RequireAcademy;
+use App\Http\Middleware\SecureResponse;
+use App\Http\Middleware\VerifyPortalEmail;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -18,12 +21,20 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->prepend(SecureResponse::class);
         $middleware->web(append: [EnsureAcademyIsEnabled::class]);
+        $middleware->authenticateSessions();
+        $middleware->trustHosts(
+            at: fn () => ['^'.preg_quote((string) parse_url(config('app.url'), PHP_URL_HOST), '/').'$'],
+            subdomains: false,
+        );
 
         $middleware->alias([
             'role' => RoleMiddleware::class,
             'permission' => PermissionMiddleware::class,
             'role_or_permission' => RoleOrPermissionMiddleware::class,
+            'academy' => RequireAcademy::class,
+            'verified' => VerifyPortalEmail::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

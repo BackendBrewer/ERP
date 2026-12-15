@@ -73,9 +73,11 @@
                 <select name="action" id="bulk-action-select" class="border-gray-300 rounded-md text-sm py-1.5" required>
                     <option value="">Choose Action...</option>
                     <option value="print">Preview Selected for Print</option>
+                    @can('edit students')
                     <option value="promote">Promote to Class</option>
                     <option value="pass_out">Mark as Pass Out</option>
                     <option value="struck_off">Mark as Struck Off</option>
+                    @endcan
                 </select>
 
                 <!-- Hidden inputs for Promote Action -->
@@ -85,6 +87,13 @@
                         <option value="{{ $class->id }}">{{ $class->name }}</option>
                     @endforeach
                 </select>
+                <select name="new_section_id" id="promote-section" aria-label="New section" class="border-gray-300 rounded-md text-sm py-1.5 hidden" disabled>
+                    <option value="">Select Section</option>
+                </select>
+                <select name="new_subject_group_id" id="promote-group" aria-label="New subject group" class="border-gray-300 rounded-md text-sm py-1.5 hidden" disabled>
+                    <option value="">Select Subject Group</option>
+                </select>
+                <x-input-error :messages="$errors->all()" />
 
                 <button type="submit" class="portal-action portal-action-primary px-4 py-1.5 text-sm font-medium transition">Apply</button>
             </div>
@@ -156,17 +165,34 @@
             document.querySelectorAll('.student-checkbox').forEach(cb => cb.checked = e.target.checked);
         });
 
-        // Promote Class Dropdown Toggle
-        document.getElementById('bulk-action-select').addEventListener('change', function(e) {
-            const classSelect = document.getElementById('promote-class');
-            if(e.target.value === 'promote') {
-                classSelect.classList.remove('hidden');
-                classSelect.disabled = false;
-                classSelect.required = true;
-            } else {
-                classSelect.classList.add('hidden');
-                classSelect.disabled = true;
-                classSelect.required = false;
+        const promoteClass = document.getElementById('promote-class');
+        const promoteSection = document.getElementById('promote-section');
+        const promoteGroup = document.getElementById('promote-group');
+        const classUrl = @js(route('admission.class-data', ['id' => '__class__']));
+        let pending;
+        document.getElementById('bulk-action-select').addEventListener('change', function () {
+            const promote = this.value === 'promote';
+            for (const select of [promoteClass, promoteSection, promoteGroup]) {
+                select.classList.toggle('hidden', !promote);
+                select.disabled = !promote;
+            }
+            promoteClass.required = promoteGroup.required = promote;
+        });
+        promoteClass.addEventListener('change', async function () {
+            pending?.abort();
+            const load = pending = new AbortController();
+            promoteSection.replaceChildren(new Option('Select Section', ''));
+            promoteGroup.replaceChildren(new Option('Select Subject Group', ''));
+            if (!this.value) return;
+            try {
+                const response = await fetch(classUrl.replace('__class__', encodeURIComponent(this.value)), {signal: load.signal});
+                if (!response.ok) throw new Error('Class options unavailable');
+                const data = await response.json();
+                if (load.signal.aborted) return;
+                for (const section of data.sections) promoteSection.add(new Option(section.name, section.id));
+                for (const group of data.groups) promoteGroup.add(new Option(group.name, group.id));
+            } catch (error) {
+                if (!load.signal.aborted) promoteGroup.options[0].text = 'Could not load subject groups';
             }
         });
     </script>

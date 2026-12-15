@@ -87,7 +87,7 @@
             <div class="portal-inset mb-6 p-4 rounded border border-gray-200 dark:border-gray-700">
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">Change Password (Optional)</label>
                 <p class="text-xs text-gray-500 dark:text-gray-400 mb-2">Leave blank if you don't want to change the password.</p>
-                <input type="password" name="password" class="w-full border-gray-300 dark:border-gray-700 dark:bg-gray-800 dark:text-white rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500" minlength="8">
+                <input type="password" name="password" class="w-full border-gray-300 dark:border-gray-700 dark:bg-gray-800 dark:text-white rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500" minlength="12" autocomplete="new-password">
             </div>
 
             <div class="flex justify-end space-x-3">

@@ -33,6 +33,11 @@ return [
         'token' => env('RESULT_SMS_TOKEN'),
     ],
 
+    'attendance_sms' => [
+        'url' => env('ATTENDANCE_SMS_URL'),
+        'token' => env('ATTENDANCE_SMS_TOKEN'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

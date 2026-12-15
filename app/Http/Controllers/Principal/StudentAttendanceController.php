@@ -7,9 +7,14 @@ use App\Models\Attendance;
 use App\Models\Student;
 use App\Models\AcademicClass;
 use App\Models\Leave;
+use Illuminate\Http\Client\Pool;
+use Illuminate\Http\Client\Response;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Carbon\Carbon;
 
@@ -21,13 +26,18 @@ class StudentAttendanceController extends Controller
     public function index(Request $request)
     {
         $academyId = Auth::user()->academy_id;
+        $data = $request->validate([
+            'class_id' => ['nullable', 'integer', Rule::exists('academic_classes', 'id')->where('academy_id', $academyId)],
+            'section_id' => ['nullable', 'integer', Rule::exists('sections', 'id')->where('academic_class_id', $request->integer('class_id'))],
+            'date' => ['nullable', 'date_format:Y-m-d'],
+        ]);
         // Classes with their sections load karein
         $classes = AcademicClass::with('sections')->where('academy_id', $academyId)->get();
         
         $students = collect();
-        $date = $request->date ?? now(config('app.report_timezone'))->toDateString();
-        $class_id = $request->class_id;
-        $section_id = $request->section_id;
+        $date = $data['date'] ?? now(config('app.report_timezone'))->toDateString();
+        $class_id = $data['class_id'] ?? null;
+        $section_id = $data['section_id'] ?? null;
 
         if ($class_id) {
             $query = Student::where('academy_id', $academyId)
@@ -39,29 +49,24 @@ class StudentAttendanceController extends Controller
                 $query->where('section_id', $section_id);
             }
             
-            $students = $query->get();
+            $students = $query->orderBy('roll_number')->get(['id', 'name', 'roll_number']);
 
             // Fetch existing attendance
-            $attendanceQuery = Attendance::where('academic_class_id', $class_id)
-                                         ->whereDate('date', $date);
-            if ($section_id) {
-                $attendanceQuery->where('section_id', $section_id);
-            }
-            $existingAttendance = $attendanceQuery->get()->keyBy('student_id');
+            $existingAttendance = Attendance::where('academy_id', $academyId)->onDay($date)
+                ->whereIntegerInRaw('student_id', $students->modelKeys())->get()->keyBy('student_id');
 
             // Fetch leaves
             $leaves = Leave::where('academy_id', $academyId)
                            ->where('leaveable_type', Student::class)
                            ->where('status', 'Approved')
-                           ->whereDate('start_date', '<=', $date)
-                           ->whereDate('end_date', '>=', $date)
-                           ->get()
-                           ->keyBy('leaveable_id');
+                           ->whereIntegerInRaw('leaveable_id', $students->modelKeys())
+                           ->where('start_date', '<', Carbon::parse($date)->addDay()->toDateString())
+                           ->where('end_date', '>=', $date)
+                           ->pluck('leaveable_id')->flip();
 
             foreach($students as $student) {
                 $student->attendance = $existingAttendance->get($student->id);
                 $student->on_leave = $leaves->has($student->id);
-                $student->leave_details = $leaves->get($student->id);
             }
         }
 
@@ -78,15 +83,16 @@ class StudentAttendanceController extends Controller
 
         $message = DB::transaction(function () use ($user, $data, $date, $time) {
             $student = Student::where('academy_id', $user->academy_id)->where('roll_number', $data['std_id'])
-                ->where('status', 'Active')->whereDate('attendance_start_date', '<=', $date)
+                ->where('status', 'Active')->where('attendance_start_date', '<', Carbon::parse($date)->addDay()->toDateString())
                 ->whereHas('academicClass', fn ($query) => $query->where('academy_id', $user->academy_id))
                 ->lockForUpdate()->first();
             if (!$student) {
                 throw ValidationException::withMessages(['std_id' => 'No eligible student was found for this Std. ID.']);
             }
 
-            $attendance = Attendance::where('student_id', $student->id)->whereDate('date', $date)->lockForUpdate()->first()
+            $attendance = Attendance::where('student_id', $student->id)->onDay($date)->lockForUpdate()->first()
                 ?? new Attendance(['student_id' => $student->id, 'date' => $date]);
+            abort_if($attendance->exists && (int) $attendance->academy_id !== (int) $user->academy_id, 409);
             $studentName = "{$student->name} (Std. ID {$student->roll_number})";
             if (in_array($attendance->status, ['Present', 'Late'], true) && $attendance->time_in) {
                 return "$studentName was already marked {$attendance->status} today.";
@@ -114,39 +120,51 @@ class StudentAttendanceController extends Controller
     // ==========================================
     public function store(Request $request)
     {
-        $request->validate([
-            'class_id'   => 'required',
-            'date'       => 'required|date',
-            'attendance' => 'required|array', 
+        $user = $request->user();
+        $data = $request->validate([
+            'class_id' => ['required', 'integer'],
+            'date' => ['required', 'date_format:Y-m-d'],
+            'attendance' => ['required', 'array', 'max:2000'],
+            'attendance.*' => ['required', Rule::in(Attendance::STATUSES)],
+            'time_in' => ['sometimes', 'array', 'max:2000'],
+            'time_in.*' => ['nullable', 'date_format:H:i,H:i:s'],
+            'comments' => ['sometimes', 'array', 'max:2000'],
+            'comments.*' => ['nullable', 'string', 'max:255'],
         ]);
 
-        $academyId = Auth::user()->academy_id;
-        $date = $request->date;
-        $classInfo = AcademicClass::find($request->class_id);
+        DB::transaction(function () use ($user, $data) {
+            $class = AcademicClass::where('academy_id', $user->academy_id)->findOrFail($data['class_id']);
+            $ids = array_keys($data['attendance']);
+            $students = Student::where('academy_id', $user->academy_id)->where('academic_class_id', $class->id)
+                ->where('status', 'Active')->whereIntegerInRaw('id', $ids)->orderBy('id')->lockForUpdate()->get(['id', 'section_id']);
+            abort_if(array_diff($ids, $students->modelKeys()), 403);
+            $existing = Attendance::whereIntegerInRaw('student_id', $ids)->onDay($data['date'])
+                ->get(['student_id', 'academy_id', 'date']);
+            abort_if($existing->contains(fn ($row) => (int) $row->academy_id !== (int) $user->academy_id), 409);
+            $dates = $existing->keyBy('student_id');
 
-        foreach ($request->attendance as $student_id => $status) {
-            
-            // Late Check Logic based on Class Start Time
-            $timeIn = $request->time_in[$student_id] ?? null;
-            $status = $this->statusAtCheckIn($status, $timeIn, $classInfo);
+            foreach ($students->chunk(75) as $batch) {
+                $rows = $batch->map(function (Student $student) use ($user, $data, $class, $dates) {
+                    $time = $data['time_in'][$student->id] ?? null;
 
-            // UpdateOrCreate taake duplication na ho
-            Attendance::updateOrCreate(
-                [
-                    'student_id' => $student_id,
-                    'date'       => $date
-                ],
-                [
-                    'academy_id'        => $academyId,
-                    'academic_class_id' => $request->class_id,
-                    'status'            => $status,
-                    'time_in'           => $timeIn,
-                    'is_biometric'      => 0, // 0 = Manual via Portal, 1 = Scanner machine
-                    'marked_by'         => Auth::id(), // RECORDED: Kisne lagai hai
-                    'late_comment'      => $request->comments[$student_id] ?? null,
-                ]
-            );
-        }
+                    return [
+                        'academy_id' => $user->academy_id,
+                        'student_id' => $student->id,
+                        'academic_class_id' => $class->id,
+                        'section_id' => $student->section_id,
+                        'date' => $dates->get($student->id)?->getRawOriginal('date') ?? $data['date'],
+                        'status' => $this->statusAtCheckIn($data['attendance'][$student->id], $time, $class),
+                        'time_in' => $time,
+                        'is_biometric' => false,
+                        'marked_by' => $user->id,
+                        'late_comment' => $data['comments'][$student->id] ?? null,
+                    ];
+                });
+                Attendance::upsert($rows->all(), ['student_id', 'date'], [
+                    'academic_class_id', 'section_id', 'status', 'time_in', 'is_biometric', 'marked_by', 'late_comment',
+                ]);
+            }
+        }, 3);
 
         return back()->with('success', 'Attendance marked successfully!');
     }
@@ -168,16 +186,18 @@ class StudentAttendanceController extends Controller
     public function proofread(Request $request)
     {
         $academyId = Auth::user()->academy_id;
-        $date = $request->date ?? date('Y-m-d');
+        $data = $request->validate(['date' => ['nullable', 'date_format:Y-m-d']]);
+        $date = $data['date'] ?? now(config('app.report_timezone'))->toDateString();
         
         // Sirf un bacho ko uthao jo ABSENT hain aur unko abhi tak SMS nahi gaya
         // Leave wale bache automatically is list se bahar hain kyunke unka status 'Leave' hoga.
         $absentees = Attendance::with(['student', 'academicClass'])
                                ->where('academy_id', $academyId)
-                               ->whereDate('date', $date)
+                               ->onDay($date)
                                ->where('status', 'Absent')
                                ->where('sms_sent', false) // Protect from double SMS
-                               ->get();
+                               ->whereHas('student', fn ($query) => $query->where('academy_id', $academyId))
+                               ->orderBy('id')->paginate(100)->withQueryString();
 
         return view('attendance.students.proofread', compact('absentees', 'date'));
     }
@@ -187,27 +207,53 @@ class StudentAttendanceController extends Controller
     // ==========================================
     public function sendSms(Request $request)
     {
-        $request->validate([
-            'attendance_ids' => 'required|array',
+        $data = $request->validate([
+            'attendance_ids' => ['required', 'array', 'list', 'max:100'],
+            'attendance_ids.*' => ['required', 'integer', 'distinct', 'min:1'],
         ]);
 
-        $attendances = Attendance::with('student')->whereIn('id', $request->attendance_ids)->get();
+        $academyId = $request->user()->academy_id;
+        $selected = Attendance::where('academy_id', $academyId)->whereIntegerInRaw('id', $data['attendance_ids'])
+            ->whereHas('student', fn ($query) => $query->where('academy_id', $academyId));
+        abort_unless((clone $selected)->count() === count($data['attendance_ids']), 403);
 
-        // Yahan par humari SMS API ka logic aayega (e.g. Twilio, AlfaSMS)
-        foreach ($attendances as $record) {
-            $parentMobile = $record->student->mobile;
-            $studentName = $record->student->name;
-            $date = Carbon::parse($record->date)->format('d-M-Y');
-            
-            $message = "Dear Parent, your child {$studentName} is ABSENT today ({$date}). Please contact the administration.";
-            
-            // SMS API CALL YAHAN HOGI
-            // Http::post('api_url', ['number' => $parentMobile, 'text' => $message]);
+        $configuration = config('services.attendance_sms');
+        if (parse_url($configuration['url'] ?? '', PHP_URL_SCHEME) !== 'https' || empty($configuration['token'])) {
+            return back()->withErrors(['sms' => 'Configure the attendance SMS gateway before sending.']);
         }
 
-        // System mein mark kar dein k SMS ja chuka hai taake list se hutt jaye
-        Attendance::whereIn('id', $request->attendance_ids)->update(['sms_sent' => true]);
+        $sent = Cache::lock("attendance-sms:{$academyId}", 120)->get(function () use ($selected, $configuration) {
+            $eligible = $selected->where('status', 'Absent')->where('sms_sent', false);
+            $records = (clone $eligible)->with('student:id,name,mobile')->get()
+                ->filter(fn ($record) => filled($record->student?->mobile));
+            if ($records->isEmpty()) {
+                return 0;
+            }
 
-        return back()->with('success', count($request->attendance_ids) . ' Absent SMS sent successfully!');
+            $responses = Http::pool(function (Pool $pool) use ($records, $configuration) {
+                foreach ($records as $record) {
+                    $date = Carbon::parse($record->date)->format('d-M-Y');
+                    $pool->as((string) $record->id)->withToken($configuration['token'])->acceptJson()->timeout(5)
+                        ->withHeaders(['Idempotency-Key' => hash('sha256', 'attendance:'.$record->id)])
+                        ->withoutRedirecting()->post($configuration['url'], [
+                            'to' => $record->student->mobile,
+                            'message' => "Dear Parent, your child {$record->student->name} was absent on {$date}. Please contact the administration.",
+                        ]);
+                }
+            }, concurrency: 15);
+            $accepted = array_filter($responses, fn ($response) => $response instanceof Response && $response->successful());
+
+            return $eligible->whereIntegerInRaw('id', array_keys($accepted))->update(['sms_sent' => true]);
+        });
+        if ($sent === false) {
+            return back()->withErrors(['sms' => 'Another attendance SMS request is in progress.']);
+        }
+
+        $response = back()->with('success', "$sent message(s) accepted by the attendance SMS gateway.");
+        if ($sent < count($data['attendance_ids'])) {
+            $response->withErrors(['sms' => 'Some selected records were ineligible, missing a mobile number, or rejected by the gateway.']);
+        }
+
+        return $response;
     }
 }

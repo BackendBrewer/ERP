@@ -3,6 +3,8 @@
 use App\Models\User;
 
 return [
+    'self_registration' => env('AUTH_SELF_REGISTRATION', false),
+    'require_verified_email' => env('AUTH_REQUIRE_VERIFIED_EMAIL', false),
 
     /*
     |--------------------------------------------------------------------------

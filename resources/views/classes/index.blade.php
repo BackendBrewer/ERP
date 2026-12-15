@@ -2,7 +2,9 @@
     <x-slot name="header">
         <div class="portal-toolbar">
             <h1 class="portal-heading">Classes & Sections</h1>
-            <a class="portal-action portal-action-primary px-4 py-2 text-sm" href="#add-class">Add Class</a>
+            @can('manage classes')
+                <a class="portal-action portal-action-primary px-4 py-2 text-sm" href="#add-class">Add Class</a>
+            @endcan
         </div>
     </x-slot>
 
@@ -33,6 +35,7 @@
                                     @endif
                                 </div>
                                 
+                                @can('manage classes')
                                 <div class="portal-panel flex space-x-2 items-center px-2 py-1">
                                     <a href="{{ route('classes.edit', $class->id) }}" class="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300">Edit</a>
                                     <span class="text-gray-300 dark:text-gray-600">|</span>
@@ -41,16 +44,19 @@
                                         <button type="submit" class="text-xs font-semibold text-red-600 dark:text-red-400 hover:text-red-800 dark:hover:text-red-300">Delete</button>
                                     </form>
                                 </div>
+                                @endcan
                             </div>
                             
                             <div class="mt-3 flex flex-wrap gap-2">
                                 @forelse($class->sections as $section)
                                     <div class="flex items-center bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 text-xs pl-2 pr-1 py-1 rounded border border-blue-200 dark:border-blue-900">
                                         <span>{{ $section->name }}</span>
+                                        @can('manage classes')
                                         <form action="{{ route('sections.destroy', $section->id) }}" method="POST" onsubmit="return confirm('Are you sure you want to delete this section?');" class="inline ml-1">
                                             @csrf @method('DELETE')
                                             <button type="submit" class="text-red-400 hover:text-red-600 dark:hover:text-red-300 focus:outline-none flex items-center justify-center h-4 w-4 rounded hover:bg-red-100 dark:hover:bg-red-900/50 transition">&times;</button>
                                         </form>
+                                        @endcan
                                     </div>
                                 @empty
                                     <span class="text-xs text-gray-500 dark:text-gray-400 italic">No sections added.</span>
@@ -66,6 +72,7 @@
             </div>
         </div>
 
+        @can('manage classes')
         <div id="add-class" tabindex="-1" class="space-y-6">
             <!-- Add Class Form -->
             <div class="portal-panel p-6 transition-colors">
@@ -132,5 +139,6 @@
                 </form>
             </div>
         </div>
+        @endcan
     </div>
 </x-app-layout>

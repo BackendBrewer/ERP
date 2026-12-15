@@ -14,7 +14,7 @@
                     <!-- Photo -->
                     <div class="h-32 w-32 rounded-full mx-auto mb-4 border-4 border-gray-200 dark:border-gray-700 overflow-hidden bg-gray-100 flex items-center justify-center">
                         @if($student->photo)
-                            <img src="{{ asset('storage/' . $student->photo) }}" alt="{{ $student->name }}" class="h-full w-full object-cover">
+                            <img src="{{ route('photos.students', $student->id) }}" alt="{{ $student->name }}" class="h-full w-full object-cover">
                         @else
                             <span class="text-4xl font-bold text-gray-400">{{ strtoupper(substr($student->name, 0, 1)) }}</span>
                         @endif
@@ -46,7 +46,9 @@
                 <div class="portal-panel p-6">
                     <div class="portal-toolbar border-b border-gray-100 dark:border-gray-800 pb-3 mb-4">
                         <h4 class="font-bold text-gray-800 dark:text-white text-lg">Academic Information</h4>
-                        <a href="{{ route('students.edit', $student->id) }}" class="text-blue-600 text-sm font-semibold hover:underline">Edit Info</a>
+                        @can('edit students')
+                            <a href="{{ route('students.edit', $student->id) }}" class="text-blue-600 text-sm font-semibold hover:underline">Edit Info</a>
+                        @endcan
                     </div>
                     
                     <div class="grid grid-cols-2 gap-y-4 gap-x-6">

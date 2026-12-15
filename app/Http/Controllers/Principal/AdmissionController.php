@@ -7,11 +7,14 @@ use App\Models\AcademicClass;
 use App\Models\AdmissionInquiry;
 use App\Models\Student;
 use App\Models\SubjectGroup;
+use App\Support\StudentDetails;
 use App\Support\StudentRollNumbers;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Throwable;
 
 class AdmissionController extends Controller
 {
@@ -21,9 +24,9 @@ class AdmissionController extends Controller
         $academyId = Auth::user()->academy_id;
         
         $class = AcademicClass::where('academy_id', $academyId)->findOrFail($classId);
-        $sections = $class->sections()->get();
+        $sections = $class->sections()->orderBy('name')->get(['id', 'name']);
         $groups = SubjectGroup::where('academic_class_id', $classId)
-                              ->where('academy_id', $academyId)->get();
+                              ->where('academy_id', $academyId)->orderBy('name')->get(['id', 'name']);
         
         $className = $class->name;
         $defaultFee = 0;
@@ -59,32 +62,9 @@ class AdmissionController extends Controller
     {
         $academyId = $request->user()->academy_id;
         abort_unless($academyId, 403);
-        $classId = $request->input('academic_class_id');
         $data = $request->validate([
-            'academic_class_id' => ['required', 'integer', Rule::exists('academic_classes', 'id')->where('academy_id', $academyId)],
-            'section_id' => ['nullable', 'integer', Rule::exists('sections', 'id')->where('academic_class_id', $classId)],
-            'subject_group_id' => ['required', 'integer', Rule::exists('subject_groups', 'id')->where('academy_id', $academyId)->where('academic_class_id', $classId)],
-            'inquiry_id' => ['nullable', 'integer', Rule::exists('admission_inquiries', 'id')->where('academy_id', $academyId)],
-            'name' => 'required|string|max:255',
-            'father_name' => 'required|string|max:255',
-            'cnic_bform' => 'nullable|string|max:255',
-            'father_occupation' => 'nullable|string|max:255',
-            'dob' => 'required|date_format:Y-m-d',
-            'gender' => 'required|string|max:255',
-            'address' => 'nullable|string|max:255',
-            'mobile' => 'required|string|max:255',
-            'res_phone' => 'nullable|string|max:255',
-            'email' => 'nullable|email|max:255',
-            'blood_group' => 'nullable|string|max:255',
-            'rfid_card_number' => ['nullable', 'string', 'max:255', Rule::unique('students')],
-            'admission_fee' => 'nullable|numeric',
-            'tuition_fee' => 'nullable|numeric',
-            'fee_adjustment' => 'nullable|numeric',
-            'net_charges' => 'nullable|numeric',
-            'admission_date' => 'nullable|date_format:Y-m-d',
-            'attendance_start_date' => 'nullable|date_format:Y-m-d',
-            'status' => 'sometimes|in:Active,Pass out,Struck off',
-            'photo' => 'nullable|image|max:5120',
+            ...StudentDetails::rules($academyId, $request->integer('academic_class_id')),
+            'inquiry_id' => ['bail', 'nullable', 'integer', Rule::exists('admission_inquiries', 'id')->where('academy_id', $academyId)],
         ]);
 
         $inquiryId = $data['inquiry_id'] ?? null;
@@ -99,20 +79,28 @@ class AdmissionController extends Controller
         }
 
         if ($request->hasFile('photo')) {
-            $data['photo'] = $request->file('photo')->store('student_photos', 'public');
+            $data['photo'] = $request->file('photo')->store('student_photos', 'local');
+            abort_if($data['photo'] === false, 500);
         }
 
-        $student = DB::transaction(function () use ($inquiryId, $data, $academyId) {
-            $student = Student::create([...$data, 'roll_number' => StudentRollNumbers::next()]);
+        try {
+            $student = DB::transaction(function () use ($inquiryId, $data, $academyId) {
+                $student = Student::create([...$data, 'roll_number' => StudentRollNumbers::next()]);
 
-            if ($inquiryId) {
-                AdmissionInquiry::whereKey($inquiryId)
-                    ->where('academy_id', $academyId)
-                    ->update(['status' => 'Admitted']);
+                if ($inquiryId) {
+                    AdmissionInquiry::whereKey($inquiryId)
+                        ->where('academy_id', $academyId)
+                        ->update(['status' => 'Admitted']);
+                }
+
+                return $student;
+            }, 3);
+        } catch (Throwable $exception) {
+            if (isset($data['photo'])) {
+                Storage::disk('local')->delete($data['photo']);
             }
-
-            return $student;
-        }, 3);
+            throw $exception;
+        }
 
         $redirect = $request->routeIs('students.store') ? redirect()->route('students.index') : back();
 

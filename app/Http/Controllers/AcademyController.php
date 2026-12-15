@@ -10,6 +10,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rules\Password;
 use Illuminate\View\View;
 use RuntimeException;
 use Throwable;
@@ -34,7 +35,7 @@ class AcademyController extends Controller
             ...$this->academyRules(),
             'principal_name' => 'required|string|max:255',
             'principal_email' => 'required|email|max:255|unique:users,email',
-            'principal_password' => 'required|string|min:8',
+            'principal_password' => ['required', 'string', Password::defaults()],
         ]);
 
         $this->withBrandingUploads($request, function (array $uploads) use ($data) {
@@ -124,8 +125,8 @@ class AcademyController extends Controller
             'academy_name' => 'required|string|max:255',
             'address' => 'nullable|string|max:255',
             'contact' => 'nullable|string|max:255',
-            'logo' => 'nullable|image|mimes:jpeg,png,webp|max:2048',
-            'letterhead' => 'nullable|image|mimes:jpeg,png,webp|max:5120',
+            'logo' => 'nullable|image|mimes:jpeg,png,webp|max:2048|dimensions:max_width=2048,max_height=2048',
+            'letterhead' => 'nullable|image|mimes:jpeg,png,webp|max:5120|dimensions:max_width=4096,max_height=4096',
         ];
     }
 

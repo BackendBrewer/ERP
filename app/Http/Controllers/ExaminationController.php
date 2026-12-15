@@ -294,35 +294,44 @@ class ExaminationController extends Controller
             return;
         }
 
-        $payload = $request->validate(['award_rows' => 'required|json']);
+        $payload = $request->validate(['award_rows' => 'required|string|max:150000|json']);
         $rows = json_decode($payload['award_rows'], true);
         $request->merge(['marks' => $rows['marks'] ?? null, 'excluded' => $rows['excluded'] ?? []]);
     }
 
     private function markRules(): array
     {
-        return ['marks' => 'required|array', 'marks.*' => ['nullable', 'regex:/\A(?:A|-1|\d{1,4}(?:\.\d{1,2})?)\z/i'],
-            'excluded' => 'sometimes|array', 'excluded.*' => 'in:1', 'award_form' => 'sometimes|in:1'];
+        return ['marks' => 'required|array|max:2000', 'marks.*' => ['nullable', 'regex:/\A(?:A|-1|\d{1,4}(?:\.\d{1,2})?)\z/i'],
+            'excluded' => 'sometimes|array|max:2000', 'excluded.*' => 'in:1', 'award_form' => 'sometimes|in:1'];
     }
 
     private function writeMarks(User $user, stdClass $exam, stdClass $paper, array $data): void
     {
-        $ids = $this->roster($user, $exam, $paper->subject_id)->pluck('id')->all();
         $excluded = $data['excluded'] ?? [];
-        abort_if(array_diff(array_keys($data['marks'] + $excluded), $ids), 403);
+        $input = $data['marks'] + array_fill_keys(array_keys($excluded), null);
+        $ids = $this->roster($user, $exam, $paper->subject_id)->whereIntegerInRaw('students.id', array_keys($input))->pluck('id')->all();
+        abort_if(array_diff(array_keys($input), $ids), 403);
 
-        foreach ($data['marks'] + array_fill_keys(array_keys($excluded), null) as $student => $value) {
-            $key = ['examination_paper_id' => $paper->id, 'student_id' => $student];
+        $delete = [];
+        $rows = [];
+        foreach ($input as $student => $value) {
             $skip = isset($excluded[$student]);
             if (! $skip && $value === null) {
-                DB::table('examination_marks')->where($key)->delete();
+                $delete[] = $student;
                 continue;
             }
-            $absent = ! $skip && in_array(strtoupper($value), ['A', '-1'], true);
+            $absent = ! $skip && in_array(strtoupper((string) $value), ['A', '-1'], true);
             if (! $skip && ! $absent && (float) $value > $paper->max_marks) {
                 throw ValidationException::withMessages(['marks' => 'Marks cannot exceed the paper maximum.']);
             }
-            DB::table('examination_marks')->updateOrInsert($key, ['marks' => $skip || $absent ? null : $value, 'absent' => $absent, 'excluded' => $skip]);
+            $rows[] = ['examination_paper_id' => $paper->id, 'student_id' => $student,
+                'marks' => $skip || $absent ? null : $value, 'absent' => $absent, 'excluded' => $skip];
+        }
+        if ($delete) {
+            DB::table('examination_marks')->where('examination_paper_id', $paper->id)->whereIntegerInRaw('student_id', $delete)->delete();
+        }
+        foreach (array_chunk($rows, 150) as $batch) {
+            DB::table('examination_marks')->upsert($batch, ['examination_paper_id', 'student_id'], ['marks', 'absent', 'excluded']);
         }
     }
 
@@ -345,7 +354,7 @@ class ExaminationController extends Controller
                 throw ValidationException::withMessages(['results' => "{$exam->class_name} / {$exam->section_name}, {$exam->name}, {$paper->subject_name}: enter marks, record absences, or exclude students before processing."]);
             }
             DB::table('examination_marks')->where('examination_paper_id', $paper->id)
-                ->whereNotIn('student_id', $paper->students->pluck('id'))->delete();
+                ->whereIntegerNotInRaw('student_id', $paper->students->modelKeys())->delete();
         }
         if ($papers->isEmpty()) {
             throw ValidationException::withMessages(['results' => 'Add an award list before processing.']);
@@ -425,16 +434,40 @@ class ExaminationController extends Controller
 
     private function paperRows(User $user, stdClass $exam, ?int $id = null): Collection
     {
-        return DB::table('examination_papers as paper')->join('subjects', 'subjects.id', '=', 'paper.subject_id')
+        $papers = DB::table('examination_papers as paper')->join('subjects', 'subjects.id', '=', 'paper.subject_id')
             ->where('paper.examination_id', $exam->id)->where('subjects.academy_id', $user->academy_id)
             ->when($id !== null, fn ($query) => $query->where('paper.id', $id))
-            ->orderBy('subjects.name')->get(['paper.*', 'subjects.name as subject_name'])
-            ->each(function ($paper) use ($user, $exam) {
-                $paper->marks = DB::table('examination_marks')->where('examination_paper_id', $paper->id)->get()->keyBy('student_id');
-                $students = $exam->published_at
-                    ? Student::withTrashed()->where('academy_id', $user->academy_id)->whereIntegerInRaw('id', $paper->marks->keys()->all())
-                    : $this->roster($user, $exam, $paper->subject_id);
-                $paper->students = $students->orderBy('roll_number')->orderBy('id')->get(['id', 'roll_number', 'name', 'father_name', 'photo']);
+            ->orderBy('subjects.name')->get(['paper.*', 'subjects.name as subject_name']);
+        if ($papers->isEmpty()) {
+            return $papers;
+        }
+
+        $marks = DB::table('examination_marks')->whereIntegerInRaw('examination_paper_id', $papers->pluck('id'))
+            ->get()->groupBy('examination_paper_id');
+        $studentQuery = Student::where('academy_id', $user->academy_id)->orderBy('roll_number')->orderBy('id');
+        $columns = ['id', 'roll_number', 'name', 'father_name', 'photo', 'subject_group_id'];
+        if ($exam->published_at) {
+            $students = $studentQuery->withTrashed()->whereIntegerInRaw('id', $marks->flatten(1)->pluck('student_id')->unique())
+                ->get($columns);
+
+            return $papers->each(function ($paper) use ($marks, $students) {
+                $paper->marks = ($marks->get($paper->id) ?? collect())->keyBy('student_id');
+                $paper->students = $students->filter(fn ($student) => $paper->marks->has($student->id));
             });
+        }
+
+        $memberships = DB::table('subject_subject_group as membership')->join('subject_groups as groups', 'groups.id', '=', 'membership.subject_group_id')
+            ->where('groups.academy_id', $user->academy_id)->where('groups.academic_class_id', $exam->class_id)
+            ->whereIntegerInRaw('membership.subject_id', $papers->pluck('subject_id'))
+            ->get(['membership.subject_id', 'membership.subject_group_id']);
+        $groups = $memberships->groupBy('subject_id')->map(fn ($rows) => $rows->pluck('subject_group_id')->flip());
+        $students = $studentQuery->where('academic_class_id', $exam->class_id)->where('section_id', $exam->section_id)
+            ->where('status', 'Active')->whereIntegerInRaw('subject_group_id', $memberships->pluck('subject_group_id')->unique())->get($columns);
+
+        return $papers->each(function ($paper) use ($marks, $groups, $students) {
+            $paper->marks = ($marks->get($paper->id) ?? collect())->keyBy('student_id');
+            $groupIds = $groups->get($paper->subject_id) ?? collect();
+            $paper->students = $students->filter(fn ($student) => $groupIds->has($student->subject_group_id));
+        });
     }
 }

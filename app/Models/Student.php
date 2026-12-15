@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
@@ -10,6 +11,20 @@ class Student extends Model
     use SoftDeletes;
 
     protected $guarded = ['id'];
+
+    public function scopeWithPlacementDetails(Builder $query, int $academyId, bool $includeGroup = false): Builder
+    {
+        $class = fn ($query) => $query->where('academy_id', $academyId)->select('id', 'name');
+        $query->with([
+            'academicClass' => $class,
+            'section' => fn ($query) => $query->whereHas('academicClass', fn ($class) => $class->where('academy_id', $academyId))
+                ->select('id', 'name', 'academic_class_id'),
+        ]);
+
+        return $includeGroup
+            ? $query->with(['subjectGroup' => $class])
+            : $query;
+    }
 
     public function academicClass()
     {

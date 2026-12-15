@@ -17,11 +17,11 @@ class PermissionSeeder extends Seeder
             'view classes', 'manage classes', 'view subjects', 'manage subjects',
             'view students', 'create students', 'edit students', 'delete students',
             'view fee', 'collect fee', 'generate fee bills', 'manage fee discounts',
-            'view attendance', 'mark attendance', 'edit attendance',
+            'view attendance', 'mark attendance', 'edit attendance', 'manage attendance',
             'view exams', 'manage exams', 'enter marks', 'generate results',
             'manage settings',
             'send sms', 'send emails', 'view notices',
-            'manage admissions', 'view inquiries'
+            'manage admissions', 'view inquiries', 'manage inquiries'
         ];
 
         foreach ($permissions as $permission) {

@@ -6,6 +6,7 @@
                 {{ session('success') }}
             </div>
         @endif
+        <x-input-error :messages="$errors->get('sms')" class="mb-4" />
 
         <div class="portal-panel p-6">
             <div class="portal-toolbar flex-col md:flex-row mb-6 border-b pb-4 dark:border-gray-800">
@@ -71,6 +72,7 @@
                     </div>
                 @endif
             </form>
+            <div class="mt-4">{{ $absentees->links() }}</div>
         </div>
     </div>
 
