@@ -16,6 +16,7 @@
         <symbol id="dashboard-icon-gear" viewBox="0 0 24 24"><path d="m10 3-.7 2.3-1.7 1L5.3 6l-2 3.3L5 11v2l-1.7 1.7 2 3.3 2.3-.3 1.7 1 .7 2.3h4l.7-2.3 1.7-1 2.3.3 2-3.3L19 13v-2l1.7-1.7-2-3.3-2.3.3-1.7-1L14 3h-4Z"/><circle cx="12" cy="12" r="3"/></symbol>
         <symbol id="dashboard-icon-exit" viewBox="0 0 24 24"><path d="M11 4H4v16h7m-2-8h12m-4-4 4 4-4 4"/></symbol>
         <symbol id="dashboard-icon-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-5-5 5 5-5 5"/></symbol>
+        <symbol id="dashboard-icon-chevron-left" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></symbol>
         <symbol id="dashboard-icon-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
         <symbol id="dashboard-icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
         <symbol id="dashboard-icon-trend" viewBox="0 0 24 24"><path d="M4 4v16h16M7 15l4-4 3 2 5-6m-4 0h4v4"/></symbol>

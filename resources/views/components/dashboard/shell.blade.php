@@ -10,28 +10,40 @@
     <title>{{ $title }} · {{ $brand }}</title>
     <link rel="preconnect" href="https://fonts.bunny.net">
     <link rel="stylesheet" href="https://fonts.bunny.net/css?family=figtree:400,500,600,700&display=swap">
+    <script>
+        try {
+            document.documentElement.toggleAttribute('data-sidebar-collapsed', localStorage.getItem('erp-sidebar-collapsed') === 'true');
+        } catch {
+            // Use the default layout if browser storage is unavailable.
+        }
+    </script>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 
-<body @class(['erp-dashboard', 'erp-module-page' => $module]) x-data>
+<body @class(['erp-dashboard', 'erp-module-page' => $module]) x-data="dashboardShell">
     <x-dashboard.symbols />
     <a class="dashboard-skip" href="#dashboard-content">Skip to content</a>
 
     <aside class="dashboard-sidebar dashboard-glass">
-        <x-dashboard.brand :user="$user" :brand="$brand" :target="$navigation[0][0]" />
+        <div class="dashboard-sidebar-header">
+            <x-dashboard.brand :user="$user" :brand="$brand" :target="$navigation[0][0]" />
+            <button type="button" class="dashboard-sidebar-toggle" x-cloak @click="toggleSidebar"
+                aria-controls="dashboard-sidebar-navigation" :aria-expanded="!sidebarCollapsed"
+                :aria-label="sidebarToggleLabel" :title="sidebarToggleLabel">
+                <x-dashboard.icon name="chevron-left" />
+            </button>
+        </div>
 
-        <nav class="dashboard-sidebar-links" aria-label="Main navigation">
+        <nav id="dashboard-sidebar-navigation" class="dashboard-sidebar-links" aria-label="Main navigation">
             @foreach($navigation as [$target, $label, $icon, $active])
                 <x-dashboard.nav-item :target="$target" :label="$label" :icon="$icon" :active="$active" />
             @endforeach
         </nav>
 
-        @unless($user->hasRole('Superadmin'))
-            <form class="dashboard-sidebar-exit" method="POST" action="{{ route('logout') }}">
-                @csrf
-                <button aria-label="Sign out" title="Sign out" type="submit"><x-dashboard.icon name="exit" /></button>
-            </form>
-        @endunless
+        <form class="dashboard-sidebar-exit" method="POST" action="{{ route('logout') }}">
+            @csrf
+            <button type="submit" title="Sign out"><x-dashboard.icon name="exit" /><span>Sign out</span></button>
+        </form>
     </aside>
 
     <div class="dashboard-page">

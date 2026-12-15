@@ -5,6 +5,8 @@ body.erp-dashboard {
     --dash-line: rgb(194 239 231 / 18%);
     --dash-glass: linear-gradient(145deg, rgb(184 239 229 / 13%), rgb(149 202 211 / 5%));
     --dash-ease: cubic-bezier(.16, 1, .3, 1);
+    --dash-sidebar-width: 15rem;
+    --dash-sidebar-inset: 1.4rem;
     min-height: 100vh;
     background: #081a24;
     color: var(--dash-ink);
@@ -27,6 +29,10 @@ body.erp-dashboard {
 
 body.erp-dashboard {
     isolation: isolate;
+}
+
+[data-sidebar-collapsed] .erp-dashboard {
+    --dash-sidebar-width: 5.625rem;
 }
 
 .erp-dashboard .dashboard-symbols {
@@ -77,13 +83,60 @@ body.erp-dashboard {
     display: flex;
     position: fixed;
     z-index: 3;
-    inset: 1.125rem auto 1.125rem 1.125rem;
-    width: 4.5rem;
+    inset: .875rem auto 1.25rem var(--dash-sidebar-inset);
+    width: var(--dash-sidebar-width);
     flex-direction: column;
-    align-items: center;
-    padding-block: .9rem;
-    border-radius: 1.6rem;
+    padding-block: 1.125rem;
+    border-radius: 2rem;
+    background-color: rgb(10 30 39 / 80%);
     animation: dashboard-enter .7s var(--dash-ease) both;
+}
+
+.erp-dashboard .dashboard-sidebar-header {
+    display: flex;
+    position: relative;
+    align-items: center;
+    justify-content: space-between;
+    padding-inline: 1rem;
+}
+
+.erp-dashboard .dashboard-sidebar-header .dashboard-brand {
+    width: 3.25rem;
+    height: 3.25rem;
+    border-radius: 1rem;
+}
+
+.erp-dashboard .dashboard-sidebar-toggle {
+    display: grid;
+    width: 2rem;
+    height: 2rem;
+    place-items: center;
+    border: 1px solid var(--dash-line);
+    border-radius: 50%;
+    background: #19363e;
+    color: var(--dash-muted);
+}
+
+.erp-dashboard .dashboard-sidebar-toggle:hover {
+    background: #254750;
+    color: var(--dash-ink);
+}
+
+.erp-dashboard .dashboard-sidebar-toggle[x-cloak] {
+    display: none;
+}
+
+[data-sidebar-collapsed] .erp-dashboard .dashboard-sidebar-header {
+    justify-content: center;
+}
+
+[data-sidebar-collapsed] .erp-dashboard .dashboard-sidebar-toggle {
+    position: absolute;
+    right: -.8rem;
+}
+
+[data-sidebar-collapsed] .erp-dashboard .dashboard-sidebar-toggle .dashboard-icon {
+    transform: rotate(180deg);
 }
 
 .erp-dashboard .dashboard-brand,
@@ -128,15 +181,14 @@ body.erp-dashboard {
 
 .erp-dashboard .dashboard-sidebar-links {
     display: grid;
-    width: 100%;
     min-height: 0;
     flex: 1;
     align-content: start;
-    justify-items: center;
     gap: .25rem;
-    margin-top: .9rem;
-    padding-block: .5rem;
-    overflow: auto;
+    margin-top: .65rem;
+    padding: .35rem .75rem;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
     scrollbar-width: thin;
     scrollbar-color: rgb(180 228 218 / 38%) transparent;
 }
@@ -156,11 +208,26 @@ body.erp-dashboard {
 .erp-dashboard .dashboard-sidebar .dashboard-nav-link,
 .erp-dashboard .dashboard-sidebar-exit button {
     position: relative;
-    width: 2.65rem;
-    justify-content: center;
+    width: 100%;
+    min-height: 3.35rem;
+    gap: .7rem;
+    padding: .4rem .65rem;
+    font-size: .92rem;
+    font-weight: 600;
+    text-align: left;
 }
 
-.erp-dashboard .dashboard-sidebar .dashboard-nav-link span {
+.erp-dashboard .dashboard-sidebar :is(.dashboard-nav-link, .dashboard-sidebar-exit button) > .dashboard-icon {
+    width: 1.4rem;
+    height: 1.4rem;
+}
+
+[data-sidebar-collapsed] .erp-dashboard .dashboard-sidebar :is(.dashboard-nav-link, .dashboard-sidebar-exit button) {
+    justify-content: center;
+    padding-inline: .25rem;
+}
+
+[data-sidebar-collapsed] .erp-dashboard .dashboard-sidebar :is(.dashboard-nav-link, .dashboard-sidebar-exit button) span {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -171,6 +238,7 @@ body.erp-dashboard {
 
 .erp-dashboard .dashboard-sidebar-exit {
     margin-top: .6rem;
+    padding-inline: .75rem;
 }
 
 .erp-dashboard .dashboard-nav-link[aria-current='page'],
@@ -190,7 +258,7 @@ body.erp-dashboard {
     position: absolute;
     top: 25%;
     bottom: 25%;
-    left: -.9rem;
+    left: -.55rem;
     width: .2rem;
     border-radius: 0 .35rem .35rem 0;
     background: var(--dash-accent);
@@ -200,7 +268,8 @@ body.erp-dashboard {
 .erp-dashboard .dashboard-page {
     max-width: 104rem;
     margin-inline: auto;
-    padding: 1.625rem clamp(1.4rem, 3.15vw, 4rem) 2.75rem clamp(6.7rem, 9.25vw, 10rem);
+    padding: 1.625rem clamp(1.4rem, 3.15vw, 4rem) 2.75rem;
+    padding-left: max(clamp(6.7rem, 9.25vw, 10rem), calc(var(--dash-sidebar-inset) + var(--dash-sidebar-width) + 1.65rem));
 }
 
 .erp-dashboard .dashboard-top {
