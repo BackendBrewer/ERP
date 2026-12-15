@@ -148,12 +148,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/students/{id}/status', [StudentController::class, 'updateStatus'])->name('students.updateStatus');
         Route::post('/students/bulk-actions', [StudentController::class, 'bulkActions'])->name('students.bulkActions');
         Route::get('/students/print', [StudentController::class, 'printList'])->name('students.print');
-        Route::resource('students', StudentController::class);
+        Route::post('/students/print', [StudentController::class, 'printList'])->name('students.print.selected');
+        Route::post('/students', [AdmissionController::class, 'store'])->name('students.store');
+        Route::resource('students', StudentController::class)->except('store');
     });
 
     // 6. Admission Inquiries
     Route::middleware(['permission:view inquiries'])->group(function () {
         Route::get('/inquiries', [InquiryController::class, 'index'])->name('inquiries.index');
+        Route::post('/inquiries/print', [InquiryController::class, 'printList'])->name('inquiries.print');
         Route::get('/inquiries/new', [InquiryController::class, 'create'])->name('inquiries.create');
         Route::post('/inquiries/new', [InquiryController::class, 'store'])->name('inquiries.store');
         Route::get('/inquiries/{id}/edit', [InquiryController::class, 'edit'])->name('inquiries.edit');
@@ -180,6 +183,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::middleware(EnsureAcademyAttendanceAccess::class)->group(function () {
         Route::get('/attendance/students', [StudentAttendanceController::class, 'index'])->name('attendance.students');
         Route::post('/attendance/students', [StudentAttendanceController::class, 'store'])->name('attendance.store');
+        Route::post('/attendance/students/scan', [StudentAttendanceController::class, 'scan'])->name('attendance.scan');
         Route::get('/attendance/proofread', [StudentAttendanceController::class, 'proofread'])->name('attendance.proofread');
         Route::post('/attendance/send-sms', [StudentAttendanceController::class, 'sendSms'])->name('attendance.sendSms');
     });

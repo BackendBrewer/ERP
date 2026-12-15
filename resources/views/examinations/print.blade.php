@@ -1,8 +1,7 @@
-<x-report-page :title="$exam->published_at ? 'Published Result Sheet' : 'Result Sheet - Proofreading'" :academy="auth()->user()->academy">
+<x-report-page :title="$exam->published_at ? 'Published Result Sheet' : 'Result Sheet - Proofreading'" :academy="auth()->user()->academy" :pdf="$pdfMode ?? false" :pdf-brand="$pdfBrand ?? null">
     <x-slot name="controls">
         <div class="controls no-print">
             <a href="{{ route('examinations.show', $exam->id) }}">Back to Examination</a>
-            <button type="button" onclick="window.print()">Print / Save PDF</button>
             @if(!$exam->published_at)
                 <form method="POST" action="{{ route('examinations.publish', $exam->id) }}" onsubmit="return confirm('Publish and lock this result sheet? Reception can view published results.');">
                     @csrf
@@ -21,7 +20,7 @@
             <h2>Student Summary</h2>
             <div class="table-scroll">
                 <table>
-                    <thead><tr><th scope="col">Roll no.</th><th scope="col">Student</th><th scope="col" class="numeric">Marks on graded papers</th><th scope="col" class="numeric">Absent papers</th><th scope="col" class="numeric">Pending papers</th></tr></thead>
+                    <thead><tr><th scope="col">Std. ID</th><th scope="col">Student</th><th scope="col" class="numeric">Marks on graded papers</th><th scope="col" class="numeric">Absent papers</th><th scope="col" class="numeric">Pending papers</th></tr></thead>
                     <tbody>
                         @foreach($summary as $result)
                             <tr>
@@ -42,7 +41,7 @@
             <h2>{{ $paper->subject_name }} ({{ $paper->max_marks }} marks)</h2>
             <div class="table-scroll">
                 <table>
-                    <thead><tr><th scope="col">Roll no.</th><th scope="col">Student</th><th scope="col" class="numeric">Marks</th><th scope="col" class="numeric">Percentage</th></tr></thead>
+                    <thead><tr><th scope="col">Std. ID</th><th scope="col">Student</th><th scope="col" class="numeric">Marks</th><th scope="col" class="numeric">Percentage</th></tr></thead>
                     <tbody>
                         @forelse($paper->students as $student)
                             @php

@@ -3,8 +3,8 @@
         <div class="portal-toolbar">
             <h1 class="portal-heading">Attendance Reports</h1>
             @if($section)
-                <a href="{{ route('attendance.report', ['section' => $section->id, 'date' => $date, 'filter' => $absentOnly ? 'absent' : 'all', 'print' => 1]) }}"
-                   class="portal-action portal-action-primary px-4 py-2 text-sm">Print / Save PDF</a>
+                <a href="{{ route('attendance.report', ['section' => $section->id, 'date' => $date, 'filter' => $absentOnly ? 'absent' : 'all', 'print' => 1, 'pdf' => 1]) }}" target="_blank" rel="noopener"
+                   class="portal-action portal-action-primary px-4 py-2 text-sm">Preview Attendance List</a>
             @endif
         </div>
     </x-slot>

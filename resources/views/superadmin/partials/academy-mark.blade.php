@@ -1,4 +1,4 @@
-<span class="portal-academy-mark" aria-hidden="true">
+<span class="portal-academy-mark portal-academy-logo" aria-hidden="true">
     @if($academy->logo)
         <img src="{{ asset('storage/'.$academy->logo) }}" alt="">
     @else

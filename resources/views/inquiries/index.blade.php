@@ -1,29 +1,5 @@
 <x-app-layout title="Admission Inquiries">
     
-    <!-- CSS specifically for Printing Layout -->
-    <style>
-        @media print {
-            @page { size: landscape; margin: 15mm; }
-            /* Hide Sidebar, Header, Navigation etc. */
-            body * { visibility: hidden; }
-            
-            /* Show only the Print Area */
-            #print-area, #print-area * { visibility: visible; }
-            #print-area { position: absolute; left: 0; top: 0; width: 100%; }
-            
-            /* Hide non-printable elements inside print area (Action Buttons, Checkboxes) */
-            .no-print { display: none !important; }
-            .no-print-row { display: none !important; } /* For unchecked rows */
-            
-            /* Print Header Visibility */
-            #print-header { display: block !important; }
-            
-            /* Clean up table borders for paper */
-            table { border-collapse: collapse; width: 100%; }
-            th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
-            .bg-gray-50 { background-color: #f9fafb !important; -webkit-print-color-adjust: exact; }
-        }
-    </style>
 
     <div class="min-w-0">
         
@@ -36,8 +12,8 @@
         <div class="portal-toolbar mb-6 no-print">
             <h1 class="portal-heading">Admission Inquiries</h1>
             <div class="portal-toolbar-actions">
-                <button type="button" onclick="printSelected()" class="portal-action portal-action-secondary font-medium px-4 py-2 text-sm transition">
-                    🖨️ Print Selected
+                <button type="button" onclick="previewSelected()" class="portal-action portal-action-secondary font-medium px-4 py-2 text-sm transition">
+                    Preview Selected for Print
                 </button>
                 <a href="{{ route('inquiries.create') }}" class="portal-action portal-action-primary font-medium px-4 py-2 text-sm transition">
                     + New Inquiry
@@ -45,6 +21,10 @@
             </div>
         </div>
 
+        <form id="inquiry-preview-form" method="POST" action="{{ route('inquiries.print', ['pdf' => 1]) }}" target="_blank" hidden>
+            @csrf
+            <input type="hidden" name="ids">
+        </form>
         <form id="bulk-action-form" action="{{ route('inquiries.bulkDelete') }}" method="POST">
             @csrf
             
@@ -57,9 +37,7 @@
             </div>
 
             <div id="print-area" tabindex="0" role="region" aria-label="Admission inquiries table" class="portal-table-scroll portal-panel overflow-x-auto w-full transition-colors">
-                
-                <!-- CUSTOM PRINT HEADER COMPONENT (DB Data + Right Logo + Black Bar) -->
-                <x-print-header title="ADMISSION INQUIRIES" />
+
 
                 <!-- INQUIRIES TABLE -->
                 <table class="min-w-full text-left text-sm whitespace-nowrap">
@@ -145,38 +123,15 @@
             });
         });
 
-        // Smart Print Logic
-        function printSelected() {
-            const checkboxes = document.querySelectorAll('.inquiry-checkbox');
-            let hasSelection = false;
-
-            // Chupke se un rows par class lagayen jo checked nahi hain
-            checkboxes.forEach(cb => {
-                const row = cb.closest('tr');
-                if (!cb.checked) {
-                    row.classList.add('no-print-row');
-                } else {
-                    row.classList.remove('no-print-row');
-                    hasSelection = true;
-                }
-            });
-
-            if(!hasSelection) {
-                alert('Bhai, print karne ke liye kam az kam ek inquiry select karein!');
-                // Clean up classes
-                checkboxes.forEach(cb => cb.closest('tr').classList.remove('no-print-row'));
+        function previewSelected() {
+            const ids = Array.from(document.querySelectorAll('.inquiry-checkbox:checked'), input => input.value);
+            if (!ids.length) {
+                alert('Select at least one inquiry to preview.');
                 return;
             }
-
-            // Trigger Browser Print (Landscape CSS already set)
-            window.print();
-
-            // Print ho jane ke baad table ko wapas normal kar dein (1 second delay tak display masla na kare)
-            setTimeout(() => {
-                checkboxes.forEach(cb => {
-                    cb.closest('tr').classList.remove('no-print-row');
-                });
-            }, 1000);
+            const preview = document.getElementById('inquiry-preview-form');
+            preview.elements.ids.value = ids.join(',');
+            preview.submit();
         }
     </script>
 </x-app-layout>

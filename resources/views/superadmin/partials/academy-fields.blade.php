@@ -19,7 +19,7 @@
             <p id="academy-logo-help" class="mt-1 text-xs text-gray-400">JPG, PNG or WebP, up to 2 MB.</p>
             @if($academy?->logo)
                 <div class="mt-2 flex flex-wrap items-center gap-3">
-                    <img class="h-12 max-w-full object-contain" src="{{ asset('storage/'.$academy->logo) }}" alt="Current academy logo">
+                    <img class="h-12 w-12 rounded-full border object-contain" src="{{ asset('storage/'.$academy->logo) }}" alt="Current academy logo">
                     <label class="flex items-center gap-2 text-sm text-gray-300">
                         <input type="checkbox" name="remove_logo" value="1" @checked(old('remove_logo'))>
                         Remove current logo

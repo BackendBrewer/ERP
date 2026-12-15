@@ -9,6 +9,8 @@ use App\Models\AcademicClass;
 use App\Models\Leave;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Carbon\Carbon;
 
 class StudentAttendanceController extends Controller
@@ -23,7 +25,7 @@ class StudentAttendanceController extends Controller
         $classes = AcademicClass::with('sections')->where('academy_id', $academyId)->get();
         
         $students = collect();
-        $date = $request->date ?? date('Y-m-d');
+        $date = $request->date ?? now(config('app.report_timezone'))->toDateString();
         $class_id = $request->class_id;
         $section_id = $request->section_id;
 
@@ -66,6 +68,47 @@ class StudentAttendanceController extends Controller
         return view('attendance.students.index', compact('classes', 'students', 'date', 'class_id', 'section_id'));
     }
 
+    public function scan(Request $request)
+    {
+        $data = $request->validate(['std_id' => 'required|digits:6'], [], ['std_id' => 'Std. ID']);
+        $user = $request->user();
+        $now = now(config('app.report_timezone'));
+        $date = $now->toDateString();
+        $time = $now->format('H:i:s');
+
+        $message = DB::transaction(function () use ($user, $data, $date, $time) {
+            $student = Student::where('academy_id', $user->academy_id)->where('roll_number', $data['std_id'])
+                ->where('status', 'Active')->whereDate('attendance_start_date', '<=', $date)
+                ->whereHas('academicClass', fn ($query) => $query->where('academy_id', $user->academy_id))
+                ->lockForUpdate()->first();
+            if (!$student) {
+                throw ValidationException::withMessages(['std_id' => 'No eligible student was found for this Std. ID.']);
+            }
+
+            $attendance = Attendance::where('student_id', $student->id)->whereDate('date', $date)->lockForUpdate()->first()
+                ?? new Attendance(['student_id' => $student->id, 'date' => $date]);
+            $studentName = "{$student->name} (Std. ID {$student->roll_number})";
+            if (in_array($attendance->status, ['Present', 'Late'], true) && $attendance->time_in) {
+                return "$studentName was already marked {$attendance->status} today.";
+            }
+
+            $status = $this->statusAtCheckIn($attendance->status === 'Late' ? 'Late' : 'Present', $time, $student->academicClass);
+            $attendance->fill([
+                'academy_id' => $user->academy_id,
+                'academic_class_id' => $student->academic_class_id,
+                'section_id' => $student->section_id,
+                'status' => $status,
+                'time_in' => $time,
+                'is_biometric' => true,
+                'marked_by' => $user->id,
+            ])->save();
+
+            return "$studentName marked $status at {$time}.";
+        }, 3);
+
+        return back()->with('scan_success', $message);
+    }
+
     // ==========================================
     // 2. SAVE BULK ATTENDANCE (Manual Tracking)
     // ==========================================
@@ -85,12 +128,7 @@ class StudentAttendanceController extends Controller
             
             // Late Check Logic based on Class Start Time
             $timeIn = $request->time_in[$student_id] ?? null;
-            if ($status == 'Present' && $timeIn && $classInfo->start_time) {
-                $startTimeWithMargin = Carbon::parse($classInfo->start_time)->addMinutes($classInfo->late_margin_minutes);
-                if (Carbon::parse($timeIn)->greaterThan($startTimeWithMargin)) {
-                    $status = 'Late';
-                }
-            }
+            $status = $this->statusAtCheckIn($status, $timeIn, $classInfo);
 
             // UpdateOrCreate taake duplication na ho
             Attendance::updateOrCreate(
@@ -111,6 +149,17 @@ class StudentAttendanceController extends Controller
         }
 
         return back()->with('success', 'Attendance marked successfully!');
+    }
+
+    private function statusAtCheckIn(string $status, ?string $time, ?AcademicClass $class): string
+    {
+        if ($status !== 'Present' || !$time || !$class?->start_time) {
+            return $status;
+        }
+
+        $cutoff = Carbon::parse($class->start_time)->addMinutes((int) $class->late_margin_minutes);
+
+        return Carbon::parse($time)->greaterThan($cutoff) ? 'Late' : $status;
     }
 
     // ==========================================

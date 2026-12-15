@@ -36,7 +36,13 @@
                                 <tr class="hover:bg-gray-50 dark:hover:bg-gray-800 transition">
                                     <td class="px-4 py-3">
                                         <p class="font-bold text-gray-900 dark:text-white">{{ $leave->leaveable->name ?? 'N/A' }}</p>
-                                        <p class="text-xs text-gray-500">{{ class_basename($leave->leaveable_type) }}</p>
+                                        <p class="text-xs text-gray-500">
+                                            @if($leave->leaveable instanceof \App\Models\Student)
+                                                Std. ID {{ $leave->leaveable->roll_number }}
+                                            @else
+                                                {{ class_basename($leave->leaveable_type) }}
+                                            @endif
+                                        </p>
                                     </td>
                                     <td class="px-4 py-3 text-gray-700 dark:text-gray-300">
                                         {{ \Carbon\Carbon::parse($leave->start_date)->format('d M') }} 
@@ -95,7 +101,7 @@
                         <select name="applicant_id" id="student_select" class="w-full bg-gray-50 border-gray-300 rounded text-sm px-3 py-2">
                             <option value="">-- Choose Student --</option>
                             @foreach($students as $std)
-                                <option value="{{ $std->id }}">{{ $std->name }} (Roll: {{ $std->roll_number }})</option>
+                                <option value="{{ $std->id }}">{{ $std->name }} (Std. ID {{ $std->roll_number }})</option>
                             @endforeach
                         </select>
                     </div>

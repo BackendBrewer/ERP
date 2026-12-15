@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Attendance;
 use App\Models\Student;
 use App\Support\ExaminationAccess;
+use App\Support\ReportPreview;
 use Illuminate\Http\Request;
 
 class AttendanceReportController extends Controller
@@ -41,8 +42,11 @@ class AttendanceReportController extends Controller
                 ->get(['students.roll_number', 'students.name', 'daily.status as attendance_status']);
         }
 
-        $view = $request->boolean('print') ? 'attendance.report-print' : 'attendance.report';
+        $data = compact('sections', 'section', 'date', 'absentOnly', 'rows');
+        if ($request->boolean('print')) {
+            return ReportPreview::respond($request, 'attendance.report-print', $data, $absentOnly ? 'Absent Students' : 'Attendance List');
+        }
 
-        return view($view, compact('sections', 'section', 'date', 'absentOnly', 'rows'));
+        return view('attendance.report', $data);
     }
 }

@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 use Spatie\Permission\Middleware\RoleMiddleware;
 use Spatie\Permission\Middleware\PermissionMiddleware;
 use Spatie\Permission\Middleware\RoleOrPermissionMiddleware;
+use Symfony\Component\HttpFoundation\Response;
 
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -29,6 +30,19 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->dontFlash('principal_password');
 
         $exceptions->shouldRenderJsonWhen(
-            fn (Request $request) => $request->is('api/*'),
+            fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
+
+        $exceptions->respond(function (Response $response, Throwable $exception, Request $request): Response {
+            if ($response->getStatusCode() < 400 || $request->is('api/*') || $request->expectsJson()
+                || str_contains($response->headers->get('Content-Type', ''), 'json')) {
+                return $response;
+            }
+
+            $response->setContent(view('errors.portal', ['status' => $response->getStatusCode()])->render());
+            $response->headers->set('Content-Type', 'text/html; charset=UTF-8');
+            $response->headers->remove('Content-Length');
+
+            return $response;
+        });
     })->create();

@@ -67,9 +67,13 @@ class AcademyManagementTest extends TestCase
             Permission::findOrCreate('view inquiries'),
         ]);
         $this->actingAs($principal);
-        foreach (['students.print', 'inquiries.index'] as $report) {
-            $this->get(route($report))->assertOk()->assertSee(asset('storage/'.$updated->letterhead));
-        }
+        $inquiry = \App\Models\AdmissionInquiry::create(['academy_id' => $academy->id, 'name' => 'Preview Inquiry', 'phone' => '123']);
+        $this->get(route('students.print'))->assertOk()->assertSee(asset('storage/'.$updated->letterhead))
+            ->assertDontSee(asset('storage/'.$updated->logo));
+        $this->post(route('inquiries.print'), ['ids' => (string) $inquiry->id])
+            ->assertOk()->assertSee(asset('storage/'.$updated->letterhead));
+        $this->post(route('inquiries.print', ['pdf' => 1]), ['ids' => (string) $inquiry->id])
+            ->assertOk()->assertHeader('Content-Type', 'application/pdf');
 
         $this->actingAs($admin)->put(route('superadmin.academies.update', $academy), [
             'academy_name' => 'North Campus',
@@ -77,9 +81,11 @@ class AcademyManagementTest extends TestCase
         ])->assertRedirect($details)->assertSessionHasNoErrors();
         $this->assertNull($academy->fresh()->letterhead);
         $disk->assertMissing($updated->letterhead);
-        $this->actingAs($principal->fresh())->get(route('inquiries.index'))->assertOk()
-            ->assertSee('src="'.asset('storage/'.$academy->logo).'" alt="Logo"', false)
+        $this->actingAs($principal->fresh())->post(route('inquiries.print'), ['ids' => (string) $inquiry->id])->assertOk()
+            ->assertSee('src="'.asset('storage/'.$academy->logo).'"', false)
+            ->assertSee($updated->name)->assertSee($updated->address)->assertSee($updated->contact)
             ->assertDontSee(asset('storage/'.$updated->letterhead));
+        $this->get(route('students.print', ['pdf' => 1]))->assertOk()->assertHeader('Content-Type', 'application/pdf');
     }
 
     public function test_disabling_and_deleting_an_academy_block_access_without_erasing_academy_records(): void

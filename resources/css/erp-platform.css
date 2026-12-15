@@ -103,7 +103,7 @@ body.erp-dashboard {
 .erp-dashboard .dashboard-sidebar-header .dashboard-brand {
     width: 3.25rem;
     height: 3.25rem;
-    border-radius: 1rem;
+    border-radius: 50%;
 }
 
 .erp-dashboard .dashboard-sidebar-toggle {
@@ -154,6 +154,7 @@ body.erp-dashboard {
 .erp-dashboard .dashboard-brand {
     width: 2.65rem;
     height: 2.65rem;
+    border-radius: 50%;
     background: linear-gradient(145deg, #9cf4dc, #55baaa);
     color: #07272b;
 }

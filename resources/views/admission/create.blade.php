@@ -14,11 +14,7 @@
             </a>
         </div>
 
-        @if(session('success_roll'))
-            <div class="mb-6 bg-green-50 border-l-4 border-green-500 text-green-700 p-4 rounded shadow-sm">
-                {{ session('success_roll') }}
-            </div>
-        @endif
+        <x-admission-success />
 
         @if($errors->any())
             <ul role="alert" class="mb-5 list-disc rounded-lg border border-red-200 bg-red-50 py-3 pl-8 pr-4 text-sm text-red-600">
@@ -42,11 +38,9 @@
                 
                 <div class="grid grid-cols-1 md:grid-cols-4 gap-x-6 gap-y-5">
                     
-                    <!-- NEW: System Information (Roll No & Scanner Card) -->
-                    <div class="md:col-span-2">
-                        <label class="block text-xs font-medium text-gray-500 mb-1.5">Roll Number <span class="text-red-500">*</span></label>
-                        <input type="text" name="roll_number" value="{{ old('roll_number', $student->roll_number ?? '') }}" class="w-full bg-gray-100 dark:bg-gray-800 border-transparent rounded-md text-sm px-3 py-2.5" required>
-                    </div>
+                    @isset($student)
+                        <p class="md:col-span-2 self-center text-sm">Std. ID <strong class="ml-2 font-mono">{{ $student->roll_number }}</strong></p>
+                    @endisset
 
                     <div class="md:col-span-2">
                         <label class="block text-xs font-medium text-gray-500 mb-1.5">RFID / Scanner Card ID (Optional)</label>

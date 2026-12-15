@@ -1,7 +1,7 @@
 <table @class(['min-w-[19rem] text-left text-sm' => $screen])>
     <thead>
         <tr>
-            <th scope="col" class="px-3 py-3">Roll no.</th>
+            <th scope="col" class="px-3 py-3">Std. ID</th>
             <th scope="col" class="px-3 py-3">Student</th>
             <th scope="col" class="px-3 py-3">Attendance</th>
         </tr>

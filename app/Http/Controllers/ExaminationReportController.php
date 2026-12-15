@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\Academy;
 use App\Support\ExaminationAccess;
+use App\Support\PrintSelection;
+use App\Support\ReportPreview;
 use Illuminate\Http\Client\Pool;
 use Illuminate\Http\Client\Response;
 use Illuminate\Http\Request;
@@ -41,7 +43,26 @@ class ExaminationReportController extends Controller
         $filters = $request->filled('section_id') ? $this->filters($request) : [];
         $section = $filters ? $sections->firstWhere('id', $filters['section_id']) : null;
         abort_if($filters && ! $section, 403);
-        $groups = $section ? DB::table('subject_groups')->where('academy_id', $user->academy_id)
+        if (($request->boolean('print') || $request->routeIs('examinations.cards.print')) && $mode !== 'sms' && $section) {
+            if ($mode === 'cards' && !$request->boolean('print_all') && empty($filters['students'])) {
+                throw ValidationException::withMessages(['students' => 'Select at least one student to preview.']);
+            }
+            if ($mode === 'cards' && $request->boolean('print_all')) {
+                unset($filters['students']);
+            }
+
+            $results = $this->results($user->academy_id, $filters);
+            $academy = $user->academy;
+            if ($mode === 'sheet') {
+                $panels = $this->classSheetColumns($results);
+
+                return ReportPreview::respond($request, 'examinations.class-sheet-print', compact('academy', 'results', 'filters', 'section', 'panels'), 'Class Result Sheet', 'Legal-L');
+            }
+
+            return ReportPreview::respond($request, 'examinations.period-print', compact('academy', 'results', 'filters', 'section'), 'Result Cards');
+        }
+
+        $groups = $section && $mode === 'sheet' ? DB::table('subject_groups')->where('academy_id', $user->academy_id)
             ->where('academic_class_id', $section->class_id)->orderBy('name')->get(['id', 'name']) : collect();
         $results = $section ? $this->results($user->academy_id, $filters) : collect();
         $configuration = config('services.result_sms');
@@ -50,15 +71,6 @@ class ExaminationReportController extends Controller
             ->where('section_id', $section->id)->whereNotNull('published_at')
             ->whereBetween('exam_date', ExaminationAccess::period($filters))
             ->distinct()->orderBy('name')->pluck('name') : collect();
-        if (($request->boolean('print') || $request->routeIs('examinations.cards.print')) && $mode !== 'sms' && $section) {
-            if ($mode === 'cards' && empty($filters['students'])) {
-                throw ValidationException::withMessages(['students' => 'Select at least one student to print.']);
-            }
-
-            return view('examinations.period-print', ['academy' => $user->academy, 'mode' => $mode,
-                'results' => $results, 'filters' => $filters, 'section' => $section]);
-        }
-
         return view('examinations.period-report', compact('mode', 'sections', 'section', 'groups', 'filters', 'results', 'configuration', 'testOptions'));
     }
 
@@ -68,7 +80,8 @@ class ExaminationReportController extends Controller
         abort_unless(ExaminationAccess::canManage($user), 403);
         $filters = $this->filters($request);
         abort_unless(ExaminationAccess::sections($user)->where('sections.id', $filters['section_id'])->exists(), 403);
-        $request->validate(['students' => 'required|array|min:1|max:100', 'include_link' => 'sometimes|boolean',
+        validator($filters, ['students' => 'required|array|min:1|max:100'])->validate();
+        $request->validate(['include_link' => 'sometimes|boolean',
             'link_only' => 'sometimes|boolean']);
         $configuration = config('services.result_sms');
         if (empty($configuration['url']) || empty($configuration['token'])) {
@@ -105,7 +118,8 @@ class ExaminationReportController extends Controller
         $failed = array_diff($results->keys()->all(), array_keys($accepted));
         $redirect = back()->with('success', "$sent message(s) accepted by the SMS gateway.");
         if ($failed) {
-            $redirect->withErrors(['sms' => 'Delivery request failed or a mobile number is missing for student IDs '.implode(', ', $failed).'.']);
+            $rolls = $results->only($failed)->pluck('student.roll_number')->implode(', ');
+            $redirect->withErrors(['sms' => 'Delivery request failed or a mobile number is missing for Std. IDs '.$rolls.'.']);
         }
 
         return $redirect;
@@ -120,17 +134,21 @@ class ExaminationReportController extends Controller
         abort_unless($results->count() === 1, 404);
 
         return response()->view('examinations.period-print', [
-            'academy' => $academy, 'mode' => 'cards', 'results' => $results, 'section' => null, 'filters' => $filters,
+            'academy' => $academy, 'results' => $results, 'section' => null, 'filters' => $filters,
         ])->header('Cache-Control', 'private, no-store')->header('Referrer-Policy', 'no-referrer');
     }
 
     private function filters(Request $request): array
     {
         $data = $request->validate([...ExaminationAccess::PERIOD_RULES, 'section_id' => 'required|integer',
-            'group_id' => 'nullable|integer', 'student_id' => 'nullable|integer', 'subject' => 'nullable|string|max:100',
+            'group_id' => 'nullable|integer', 'std_id' => 'nullable|digits:6', 'subject' => 'nullable|string|max:100',
             'tests' => 'nullable|string|max:500', 'test_choices' => 'sometimes|array|max:100',
-            'test_choices.*' => 'required|string|max:150|distinct', 'students' => 'sometimes|array|max:100',
-            'students.*' => 'required|integer|distinct']);
+            'test_choices.*' => 'required|string|max:150|distinct', 'students' => 'sometimes|array',
+            'students.*' => 'required|integer|distinct', 'selection' => ['nullable', 'string', 'regex:/\A[0-9,]+\z/']]);
+        if (!empty($data['selection'])) {
+            $data['students'] = PrintSelection::ids($data['selection']);
+        }
+        unset($data['selection']);
         $data['tests'] = $data['test_choices'] ?? array_values(array_filter(array_map('trim', explode(',', $data['tests'] ?? '')), fn ($test) => $test !== ''));
 
         return $data;
@@ -153,7 +171,8 @@ class ExaminationReportController extends Controller
             ->when($filters['subject'] ?? null, fn ($query, $subject) => $query->whereLike('subjects.name', "%{$subject}%"))
             ->orderBy('exam.exam_date')->orderBy('exam.name')->orderBy('subjects.name')
             ->get(['students.id', 'students.roll_number', 'students.name', 'students.father_name', 'students.mobile',
-                'paper.id as paper_id', 'subjects.name as subject_name', 'exam.name as test', 'exam.test_type', 'paper.max_marks', 'mark.marks', 'mark.absent']);
+                'paper.id as paper_id', 'subjects.id as subject_id', 'subjects.name as subject_name', 'exam.name as test',
+                'paper.max_marks', 'mark.marks', 'mark.absent']);
         $results = $entries->groupBy('id')->map(function ($entries) {
             $marks = $entries->sum('marks');
             $maximum = $entries->sum('max_marks');
@@ -176,6 +195,31 @@ class ExaminationReportController extends Controller
 
         return $results
             ->when(isset($filters['students']), fn ($rows) => $rows->only($filters['students']))
+            ->when($filters['std_id'] ?? null, fn ($rows, $roll) => $rows->where('student.roll_number', $roll))
             ->when($filters['student_id'] ?? null, fn ($rows, $student) => $rows->only([$student]));
+    }
+
+    private function classSheetColumns(Collection $results): Collection
+    {
+        $subjects = [];
+        foreach ($results as $result) {
+            foreach ($result['entries'] as $entry) {
+                $id = $entry->subject_id;
+                $subjects[$id] ??= ['name' => $entry->subject_name, 'marks' => 0, 'maximum' => 0, 'papers' => []];
+                $subjects[$id]['marks'] += $entry->marks ?? 0;
+                $subjects[$id]['maximum'] += $entry->max_marks;
+                $subjects[$id]['papers'][$entry->paper_id] = [
+                    'id' => $entry->paper_id, 'subject_id' => $id, 'subject_name' => $entry->subject_name,
+                    'test' => $entry->test, 'maximum' => $entry->max_marks,
+                ];
+            }
+        }
+
+        return collect($subjects)->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
+            ->flatMap(function (array $subject) {
+                $percentage = $subject['maximum'] ? $subject['marks'] / $subject['maximum'] * 100 : 0;
+
+                return collect($subject['papers'])->sortBy('id')->values()->map(fn ($paper) => [...$paper, 'percentage' => $percentage]);
+            })->chunk(12)->map(fn ($columns) => $columns->groupBy('subject_id'));
     }
 }

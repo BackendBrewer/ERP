@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Principal;
 use App\Http\Controllers\Controller;
 use App\Models\AdmissionInquiry;
 use App\Models\AcademicClass;
+use App\Support\PrintSelection;
+use App\Support\ReportPreview;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -22,6 +24,17 @@ class InquiryController extends Controller
         $classes = AcademicClass::where('academy_id', $academyId)->get();
 
         return view('inquiries.index', compact('inquiries', 'classes'));
+    }
+
+    public function printList(Request $request)
+    {
+        $data = $request->validate(['ids' => ['required', 'string', 'regex:/\A[0-9,]+\z/']]);
+        $academy = $request->user()->academy;
+        abort_unless($academy, 403);
+        $inquiries = AdmissionInquiry::with('academicClass:id,name')->where('academy_id', $academy->id)
+            ->whereIntegerInRaw('id', PrintSelection::ids($data['ids']))->latest()->get();
+
+        return ReportPreview::respond($request, 'inquiries.print', compact('academy', 'inquiries'), 'Admission Inquiries');
     }
 
     // Form Dikhane ke liye (Updated for Inquiry Conversion)

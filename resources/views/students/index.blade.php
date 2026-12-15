@@ -1,5 +1,6 @@
 <x-app-layout title="Students Directory">
     <div class="min-w-0">
+        <x-admission-success />
         
         @if(session('success'))
             <div class="mb-4 text-green-700 bg-green-50 p-3 rounded-md text-sm border border-green-200">
@@ -11,6 +12,8 @@
             <h1 class="portal-heading">Students Directory</h1>
             
             <div class="portal-toolbar-actions">
+                <a href="{{ route('students.print', [...request()->only(['class_id', 'status', 'search']), 'pdf' => 1]) }}" target="_blank" rel="noopener"
+                    class="portal-action portal-action-secondary px-4 py-2 text-sm">Preview Filtered List</a>
                 @can('manage admissions')
                     <a href="{{ route('admission.create') }}" class="portal-action portal-action-primary font-medium px-4 py-2 text-sm transition">
                         + New Admission
@@ -25,6 +28,10 @@
         <!-- Filters (Class & Status) -->
         <div class="portal-panel p-4 mb-6">
             <form action="{{ route('students.index') }}" method="GET" class="flex flex-wrap gap-4 items-end">
+                <label class="flex-1 min-w-[200px] text-xs font-medium text-gray-500">
+                    Search students
+                    <input type="search" name="search" value="{{ request('search') }}" placeholder="Name or Std. ID" class="mt-1 block w-full text-sm">
+                </label>
                 <div class="flex-1 min-w-[200px]">
                     <label class="block text-xs font-medium text-gray-500 mb-1">Filter by Class</label>
                     <select name="class_id" class="w-full bg-gray-50 border-gray-200 rounded-md text-sm px-3 py-2">
@@ -45,7 +52,7 @@
                 </div>
                 <div>
                     <button type="submit" class="portal-action portal-action-primary px-6 py-2 text-sm transition">Filter List</button>
-                    @if(request()->has('class_id') || request()->has('status'))
+                    @if(request()->filled('class_id') || request()->filled('status') || request()->filled('search'))
                         <a href="{{ route('students.index') }}" class="ml-2 text-sm text-gray-500 hover:underline">Clear</a>
                     @endif
                 </div>
@@ -53,6 +60,10 @@
         </div>
 
         <!-- BULK ACTION FORM & TABLE -->
+        <form method="POST" action="{{ route('students.print.selected', ['pdf' => 1]) }}" id="student-preview-form" target="_blank" hidden>
+            @csrf
+            <input type="hidden" name="ids">
+        </form>
         <form action="{{ route('students.bulkActions') }}" method="POST" id="bulk-form">
             @csrf
             
@@ -61,7 +72,7 @@
                 <span class="text-sm font-bold text-blue-800 dark:text-blue-300">With Selected:</span>
                 <select name="action" id="bulk-action-select" class="border-gray-300 rounded-md text-sm py-1.5" required>
                     <option value="">Choose Action...</option>
-                    <option value="print">Print Selected (Landscape)</option>
+                    <option value="print">Preview Selected for Print</option>
                     <option value="promote">Promote to Class</option>
                     <option value="pass_out">Mark as Pass Out</option>
                     <option value="struck_off">Mark as Struck Off</option>
@@ -75,7 +86,7 @@
                     @endforeach
                 </select>
 
-                <button type="submit" class="portal-action portal-action-primary px-4 py-1.5 text-sm font-medium transition" onclick="return confirm('Confirm this bulk action?')">Apply</button>
+                <button type="submit" class="portal-action portal-action-primary px-4 py-1.5 text-sm font-medium transition">Apply</button>
             </div>
 
             <!-- Students Table -->
@@ -84,7 +95,7 @@
                     <thead class="uppercase tracking-wider border-b-2 border-gray-100 bg-gray-50 text-gray-500 text-xs font-semibold">
                         <tr>
                             <th class="px-4 py-4"><input type="checkbox" id="select-all" class="rounded border-gray-300"></th>
-                            <th class="px-4 py-4">Roll No</th>
+                            <th class="px-4 py-4">Std. ID</th>
                             <th class="px-6 py-4">Student Info</th>
                             <th class="px-6 py-4">Class</th>
                             <th class="px-4 py-4">Status</th>
@@ -125,6 +136,21 @@
     </div>
 
     <script>
+        document.getElementById('bulk-form').addEventListener('submit', function (event) {
+            if (document.getElementById('bulk-action-select').value !== 'print') {
+                if (!confirm('Confirm this bulk action?')) event.preventDefault();
+                return;
+            }
+            event.preventDefault();
+            const ids = Array.from(this.querySelectorAll('input[name="student_ids[]"]:checked'), input => input.value);
+            if (!ids.length) {
+                alert('Select at least one student to preview.');
+                return;
+            }
+            const preview = document.getElementById('student-preview-form');
+            preview.elements.ids.value = ids.join(',');
+            preview.submit();
+        });
         // Checkbox Select All Logic
         document.getElementById('select-all').addEventListener('change', function(e) {
             document.querySelectorAll('.student-checkbox').forEach(cb => cb.checked = e.target.checked);

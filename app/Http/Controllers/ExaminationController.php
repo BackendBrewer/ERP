@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Student;
 use App\Models\User;
 use App\Support\ExaminationAccess;
+use App\Support\ReportPreview;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -38,9 +39,9 @@ class ExaminationController extends Controller
                 ->when($filter['q'] ?? null, fn ($query, $q) => $query->where(fn ($query) => $query
                     ->whereLike('exam.name', "%{$q}%")->orWhereLike('subjects.name', "%{$q}%")
                     ->orWhereLike('classes.name', "%{$q}%")->orWhereLike('sections.name', "%{$q}%")
-                    ->orWhereLike('exam.test_type', "%{$q}%")->orWhereLike('users.name', "%{$q}%")))
+                    ->orWhereLike('users.name', "%{$q}%")))
                 ->orderByDesc('exam.exam_date')->orderByDesc('paper.id')
-                ->paginate(25, ['paper.*', 'exam.name', 'exam.test_type', 'exam.published_at',
+                ->paginate(25, ['paper.*', 'exam.name', 'exam.published_at',
                     'sections.name as section_name', 'classes.name as class_name', 'subjects.name as subject_name',
                     'users.name as author', 'exam.created_at as exam_created_at'])->withQueryString();
 
@@ -65,35 +66,44 @@ class ExaminationController extends Controller
     {
         $user = $request->user();
         abort_unless(ExaminationAccess::canManage($user), 403);
+        $blank = $request->boolean('blank') || $request->boolean('print');
+        $paper = $exam = $preview = null;
+        if ($request->filled('paper')) {
+            $data = $request->validate(['exam' => 'required|integer', 'paper' => 'required|integer']);
+            $exam = $this->exam($user, $data['exam']);
+            $paper = $this->paperRows($user, $exam, $data['paper'])->first();
+            abort_unless($paper, 404);
+        } elseif ($request->boolean('preview')) {
+            $rules = $this->awardRules();
+            if ($blank) {
+                $rules['max_marks'] = 'nullable|integer|between:1,9999';
+            }
+            $preview = $request->validate($rules);
+            $section = $this->awardSection($user, $preview);
+            $exam = (object) [...$preview, 'class_id' => $section->class_id, 'class_name' => $section->class_name,
+                'section_name' => $section->section_name, 'exam_date' => ExaminationAccess::period($preview)[0], 'published_at' => null];
+            if ($existing = $this->matchingAward($preview)) {
+                return redirect()->route('examinations.awards.create', [
+                    'exam' => $existing->examination_id, 'paper' => $existing->id, 'blank' => $blank, 'pdf' => $request->boolean('pdf'),
+                ]);
+            }
+            $paper = (object) ['subject_name' => $this->subjects($user, $section)->where('subjects.id', $preview['subject_id'])->firstOrFail()->name,
+                'max_marks' => $preview['max_marks'] ?? null, 'marks' => collect(),
+                'students' => $this->roster($user, $exam, $preview['subject_id'])->orderBy('roll_number')->orderBy('id')->get()];
+        }
+
+        if ($blank && $paper) {
+            return ReportPreview::respond($request, 'examinations.blank-award-print', [
+                'academy' => $user->academy, 'exam' => $exam, 'paper' => $paper,
+                'testDate' => now(config('app.report_timezone'))->format('d-M-Y'),
+            ], 'Award List - '.$paper->subject_name, 'A4', preferLogo: true);
+        }
+
         $sections = ExaminationAccess::sections($user)->orderBy('classes.name')->orderBy('sections.name')
             ->get(['sections.id', 'sections.name', 'classes.id as class_id', 'classes.name as class_name']);
         $subjectOptions = $sections->unique('class_id')->mapWithKeys(fn ($section) => [
             $section->class_id => $this->subjects($user, $section)->get(),
         ]);
-        $paper = $exam = $preview = null;
-        if ($request->filled('paper')) {
-            $data = $request->validate(['exam' => 'required|integer', 'paper' => 'required|integer']);
-            $exam = $this->exam($user, $data['exam']);
-            $paper = $this->paperRows($user, $exam)->firstWhere('id', $data['paper']);
-            abort_unless($paper, 404);
-        } elseif ($request->boolean('preview')) {
-            $preview = $request->validate($this->awardRules());
-            $section = $this->awardSection($user, $preview);
-            $exam = (object) [...$preview, 'class_id' => $section->class_id, 'class_name' => $section->class_name,
-                'section_name' => $section->section_name, 'exam_date' => ExaminationAccess::period($preview)[0], 'published_at' => null];
-            $existing = $this->matchingTest($preview)->first();
-            if ($existing) {
-                $existing = $this->exam($user, $existing->id);
-                $paper = $this->paperRows($user, $existing)->firstWhere('subject_id', $preview['subject_id']);
-                if ($paper) {
-                    return redirect()->route('examinations.awards.create', ['exam' => $existing->id, 'paper' => $paper->id]);
-                }
-                abort_if($existing->published_at, 409, 'This test has already been processed.');
-            }
-            $paper = (object) ['subject_name' => $this->subjects($user, $section)->where('subjects.id', $preview['subject_id'])->value('subjects.name'),
-                'max_marks' => $preview['max_marks'], 'marks' => collect(),
-                'students' => $this->roster($user, $exam, $preview['subject_id'])->orderBy('roll_number')->orderBy('id')->get()];
-        }
 
         return view('examinations.award-form', compact('sections', 'subjectOptions', 'exam', 'paper', 'preview'));
     }
@@ -101,7 +111,7 @@ class ExaminationController extends Controller
     private function awardRules(): array
     {
         return [...ExaminationAccess::PERIOD_RULES, 'section_id' => 'required|integer',
-            'subject_id' => 'required|integer', 'name' => 'required|string|max:150', 'test_type' => 'required|string|max:60',
+            'subject_id' => 'required|integer', 'name' => 'required|string|max:150',
             'max_marks' => 'required|integer|between:1,9999'];
     }
 
@@ -117,23 +127,29 @@ class ExaminationController extends Controller
 
     private function matchingTest(array $data): \Illuminate\Database\Query\Builder
     {
-        return DB::table('examinations')->where(array_intersect_key($data, array_flip(['section_id', 'name', 'test_type'])))
+        return DB::table('examinations')->where('section_id', $data['section_id'])->where('name', $data['name'])
             ->whereBetween('exam_date', ExaminationAccess::period($data))->orderBy('id');
+    }
+
+    private function matchingAward(array $data): ?stdClass
+    {
+        return DB::table('examination_papers')->where('subject_id', $data['subject_id'])
+            ->whereIn('examination_id', $this->matchingTest($data)->reorder()->select('id'))
+            ->orderBy('examination_id')->first();
     }
 
     public function storeAward(Request $request)
     {
         $user = $request->user();
         abort_unless(ExaminationAccess::canManage($user), 403);
+        $this->unpackAwardRows($request);
         $data = $request->validate([...$this->awardRules(), ...$this->markRules()]);
         [$examId, $paperId] = DB::transaction(function () use ($user, $data) {
             $section = $this->awardSection($user, $data, true);
             $period = ExaminationAccess::period($data);
-            $test = ['section_id' => $section->id, 'name' => $data['name'], 'test_type' => $data['test_type']];
+            $test = ['section_id' => $section->id, 'name' => $data['name']];
             $exam = $this->matchingTest($data)->lockForUpdate()->first();
-            $paper = $exam ? DB::table('examination_papers')->where('examination_id', $exam->id)
-                ->where('subject_id', $data['subject_id'])->first() : null;
-            if ($paper) {
+            if ($this->matchingAward($data)) {
                 throw ValidationException::withMessages(['subject_id' => 'This award list already exists. Open it from Manage Award Lists.']);
             }
             if ($exam?->published_at) {
@@ -259,6 +275,7 @@ class ExaminationController extends Controller
     public function saveMarks(Request $request, int $exam, int $paper)
     {
         $user = $request->user();
+        $this->unpackAwardRows($request);
         DB::transaction(function () use ($user, $request, $exam, $paper) {
             $exam = $this->draft($user, $exam);
             $paper = DB::table('examination_papers')->where('examination_id', $exam->id)->where('id', $paper)->first();
@@ -269,6 +286,17 @@ class ExaminationController extends Controller
         return ($request->boolean('award_form')
             ? redirect()->route('examinations.awards.create', ['exam' => $exam, 'paper' => $paper])
             : redirect()->route('examinations.show', $exam))->with('success', 'Marks saved.');
+    }
+
+    private function unpackAwardRows(Request $request): void
+    {
+        if (! $request->has('award_rows')) {
+            return;
+        }
+
+        $payload = $request->validate(['award_rows' => 'required|json']);
+        $rows = json_decode($payload['award_rows'], true);
+        $request->merge(['marks' => $rows['marks'] ?? null, 'excluded' => $rows['excluded'] ?? []]);
     }
 
     private function markRules(): array
@@ -331,6 +359,9 @@ class ExaminationController extends Controller
     {
         $user = $request->user();
         $exam = $this->exam($user, $exam);
+        if ($request->boolean('review') && ! $request->boolean('pdf') && ! $exam->published_at) {
+            return view('examinations.proofread-preview', compact('exam'));
+        }
         $papers = $this->paperRows($user, $exam);
 
         $summary = $papers->flatMap(fn ($paper) => $paper->students->reject(fn ($student) => $paper->marks->get($student->id)?->excluded)->map(fn ($student) => [
@@ -347,7 +378,8 @@ class ExaminationController extends Controller
             ];
         })->sortBy('student.roll_number');
 
-        return view('examinations.print', compact('exam', 'papers', 'summary'));
+        return ReportPreview::respond($request, 'examinations.print', compact('exam', 'papers', 'summary'),
+            $exam->published_at ? 'Published Result Sheet' : 'Proofread Result Sheet');
     }
 
     private function exam(User $user, int $id, bool $lock = false): stdClass
@@ -391,15 +423,16 @@ class ExaminationController extends Controller
                 ->whereHas('subjects', fn ($subjects) => $subjects->whereKey($subject)));
     }
 
-    private function paperRows(User $user, stdClass $exam): Collection
+    private function paperRows(User $user, stdClass $exam, ?int $id = null): Collection
     {
         return DB::table('examination_papers as paper')->join('subjects', 'subjects.id', '=', 'paper.subject_id')
             ->where('paper.examination_id', $exam->id)->where('subjects.academy_id', $user->academy_id)
+            ->when($id !== null, fn ($query) => $query->where('paper.id', $id))
             ->orderBy('subjects.name')->get(['paper.*', 'subjects.name as subject_name'])
             ->each(function ($paper) use ($user, $exam) {
                 $paper->marks = DB::table('examination_marks')->where('examination_paper_id', $paper->id)->get()->keyBy('student_id');
                 $students = $exam->published_at
-                    ? Student::withTrashed()->where('academy_id', $user->academy_id)->whereKey($paper->marks->keys()->all())
+                    ? Student::withTrashed()->where('academy_id', $user->academy_id)->whereIntegerInRaw('id', $paper->marks->keys()->all())
                     : $this->roster($user, $exam, $paper->subject_id);
                 $paper->students = $students->orderBy('roll_number')->orderBy('id')->get(['id', 'roll_number', 'name', 'father_name', 'photo']);
             });

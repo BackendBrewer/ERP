@@ -27,7 +27,7 @@
                         <thead class="bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-400 font-bold">
                             <tr>
                                 <th class="px-4 py-3"><input type="checkbox" id="select-all" checked class="rounded border-gray-300 text-red-600"></th>
-                                <th class="px-4 py-3">Roll No</th>
+                                <th class="px-4 py-3">Std. ID</th>
                                 <th class="px-4 py-3">Student Name</th>
                                 <th class="px-4 py-3">Class</th>
                                 <th class="px-4 py-3">Parent Mobile</th>

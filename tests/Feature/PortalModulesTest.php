@@ -123,6 +123,7 @@ class PortalModulesTest extends TestCase
 
         $this->actingAs($reception)->get($admissions)->assertOk()
             ->assertSee('action="'.route('admission.store').'"', false)
+            ->assertDontSee('name="roll_number"', false)
             ->assertDontSee('Back to Directory');
         $this->get(route('students.index'))->assertForbidden();
         $this->getJson(route('admission.class-data', $class))->assertOk()->assertJsonPath('groups.0.id', $group->id);
@@ -142,12 +143,45 @@ class PortalModulesTest extends TestCase
             'attendance_start_date' => today()->toDateString(),
         ])->assertRedirect($admissions)->assertSessionHas('success_roll');
 
-        $stored = Student::where('academy_id', $academy->id)->where('roll_number', 'REC2026')->firstOrFail();
+        $stored = Student::where('academy_id', $academy->id)->sole();
+        $this->assertMatchesRegularExpression('/^[0-9]{6}$/', $stored->roll_number);
         $this->assertSame($inquiry->name, $stored->name);
         $this->assertSame('Admitted', $inquiry->fresh()->status);
+        $this->get($admissions)->assertOk()->assertSee('Admission saved')->assertSee($stored->roll_number);
 
         $reception->givePermissionTo(Permission::findOrCreate('view students'));
-        $this->get(route('students.show', $stored))->assertOk()->assertSee('erp-module-page');
-        $this->get(route('students.edit', $stored))->assertOk()->assertSee(route('students.update', $stored));
+        $this->get(route('students.show', $stored))->assertOk()->assertSee('Std. ID')->assertSee($stored->roll_number);
+        $this->get(route('students.edit', $stored))->assertOk()->assertSee(route('students.update', $stored))
+            ->assertDontSee('name="roll_number"', false);
+        $this->put(route('students.update', $stored), ['roll_number' => '999999'])->assertRedirect();
+        $this->assertSame($stored->roll_number, $stored->fresh()->roll_number);
+        $this->getJson(route('students.liveSearch', ['query' => $stored->roll_number]))
+            ->assertOk()->assertJsonPath('0.name', $stored->name)->assertJsonPath('0.roll_number', $stored->roll_number);
+        $this->get(route('students.index', ['search' => $stored->roll_number]))->assertOk()->assertSee($stored->name);
+
+        $scan = route('attendance.scan');
+        $register = route('attendance.students');
+        $this->post($scan, ['std_id' => $stored->roll_number])->assertForbidden();
+        $principal = User::factory()->create(['academy_id' => $academy->id]);
+        $principal->assignRole(Role::findOrCreate('Principal'));
+        $class->update(['start_time' => '09:00:00', 'late_margin_minutes' => 10]);
+        $checkIn = now(config('app.report_timezone'))->addDay()->setTime(9, 5);
+        $this->travelTo($checkIn);
+        $this->actingAs($principal)->get($register)->assertOk()->assertSee('Scanner Attendance');
+        $this->from($register)->post($scan, ['std_id' => $stored->roll_number])
+            ->assertRedirect($register)->assertSessionHas('scan_success');
+        $this->travelTo($checkIn->copy()->addHour());
+        $this->from($register)->post($scan, ['std_id' => $stored->roll_number])
+            ->assertRedirect($register)->assertSessionHas('scan_success');
+        $this->assertDatabaseCount('attendances', 1);
+        $this->assertDatabaseHas('attendances', [
+            'student_id' => $stored->id, 'time_in' => '09:05:00',
+            'status' => 'Present', 'is_biometric' => true, 'marked_by' => $principal->id,
+        ]);
+        $this->assertTrue(\App\Models\Attendance::where('student_id', $stored->id)->whereDate('date', $checkIn->toDateString())->exists());
+        $foreignPrincipal = User::factory()->create(['academy_id' => $otherAcademy->id]);
+        $foreignPrincipal->assignRole(Role::findOrCreate('Principal'));
+        $this->actingAs($foreignPrincipal)->from($register)->post($scan, ['std_id' => $stored->roll_number])
+            ->assertRedirect($register)->assertSessionHasErrors('std_id');
     }
 }

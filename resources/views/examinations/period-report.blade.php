@@ -4,6 +4,7 @@
     <x-assignment-feedback />
     <section class="portal-panel space-y-5 p-6">
         <form action="{{ route('examinations.'.$mode) }}" method="GET">
+            @if($mode === 'sheet')<input type="hidden" name="pdf" value="1">@endif
             <div class="exam-filters">
                 <x-exam-section :sections="$sections" />
                 <x-exam-period />
@@ -16,8 +17,8 @@
                     <label class="block text-sm">Subject
                         <input name="subject" value="{{ request('subject') }}" class="mt-1 block w-full" placeholder="All subjects">
                     </label>
-                    <label class="block text-sm">Student ID
-                        <input type="number" min="1" name="student_id" value="{{ request('student_id') }}" class="mt-1 block w-full">
+                    <label class="block text-sm">Std. ID
+                        <input type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" name="std_id" value="{{ request('std_id') }}" class="mt-1 block w-full">
                     </label>
                 @endif
                 @if($mode === 'sheet' && $section)
@@ -31,7 +32,7 @@
                     </label>
                 @endif
                 <button class="portal-action portal-action-primary px-4 py-2">Show</button>
-                @if($mode === 'sheet')<button class="portal-action px-4 py-2" name="print" value="1">Print Report</button>@endif
+                @if($mode === 'sheet')<button class="portal-action px-4 py-2" name="print" value="1" formtarget="_blank">Preview Report</button>@endif
             </div>
             @if($mode === 'sheet' && $testOptions->isNotEmpty())
                 <fieldset class="mt-4">
@@ -48,9 +49,12 @@
             <p>SMS sending requires a configured result SMS gateway.</p>
         @endif
         @if($section)
-            <form method="POST" action="{{ route($mode === 'cards' ? 'examinations.cards.print' : 'examinations.sms.send') }}" x-data="{ all: false }">
+            <form method="POST" action="{{ $mode === 'cards' ? route('examinations.cards.print', ['pdf' => 1]) : route('examinations.sms.send') }}"
+                x-data="{ all: false }"
+                @submit="$refs.selection.value = $event.submitter?.name === 'print_all' ? '' : Array.from($el.querySelectorAll('.exam-student-select:checked'), box => box.value).join(',')">
                 @csrf
-                @foreach(['section_id', 'month', 'year', 'subject', 'student_id', 'tests'] as $field)
+                <input type="hidden" name="selection" x-ref="selection">
+                @foreach(['section_id', 'month', 'year', 'subject', 'std_id', 'tests'] as $field)
                     @if(request()->filled($field))
                         <input type="hidden" name="{{ $field }}" value="{{ request($field) }}">
                     @endif
@@ -59,7 +63,7 @@
                     <table class="exam-table">
                         <thead><tr>
                             @if($mode !== 'sheet')<th><label><input type="checkbox" x-model="all" @change="$el.form.querySelectorAll('.exam-student-select').forEach(box => box.checked = all)"> Select all</label></th>@endif
-                            <th>Student ID</th><th>Roll no.</th><th>Name</th><th>Father name</th>
+                            <th>Std. ID</th><th>Name</th><th>Father name</th>
                             @if($mode !== 'sheet')<th>Mobile</th>@endif
                             <th>Marks</th><th>Percentage</th><th>Absent</th><th>Position</th>
                         </tr></thead>
@@ -67,20 +71,21 @@
                             @forelse($results as $result)
                                 @php($student = $result['student'])
                                 <tr>
-                                    @if($mode !== 'sheet')<td><input class="exam-student-select" type="checkbox" name="students[]" value="{{ $student->id }}" aria-label="Select {{ $student->name }}" @change="all = [...$el.form.querySelectorAll('.exam-student-select')].every(box => box.checked)"></td>@endif
-                                    <td>{{ $student->id }}</td><td>{{ $student->roll_number }}</td><td>{{ $student->name }}</td><td>{{ $student->father_name }}</td>
+                                    @if($mode !== 'sheet')<td><input class="exam-student-select" type="checkbox" value="{{ $student->id }}" aria-label="Select {{ $student->name }}" @change="all = [...$el.form.querySelectorAll('.exam-student-select')].every(box => box.checked)"></td>@endif
+                                    <td>{{ $student->roll_number }}</td><td>{{ $student->name }}</td><td>{{ $student->father_name }}</td>
                                     @if($mode !== 'sheet')<td>{{ $student->mobile }}</td>@endif
                                     <td>{{ $result['marks'] }} / {{ $result['maximum'] }}</td><td>{{ number_format($result['percentage'], 2) }}%</td>
                                     <td>{{ $result['absent'] }}</td><td>{{ $result['position'] }}</td>
                                 </tr>
                             @empty
-                                <tr><td colspan="{{ $mode === 'sheet' ? 8 : 10 }}">No processed results match these filters.</td></tr>
+                                <tr><td colspan="{{ $mode === 'sheet' ? 7 : 9 }}">No processed results match these filters.</td></tr>
                             @endforelse
                         </tbody>
                     </table>
                 </div>
                 @if($results->isNotEmpty() && $mode === 'cards')
-                    <button class="portal-action portal-action-primary mt-4 px-4 py-2" formtarget="_blank">Print selected cards</button>
+                    <button class="portal-action portal-action-primary mt-4 px-4 py-2" formtarget="_blank">Preview selected cards</button>
+                    <button class="portal-action mt-4 px-4 py-2" name="print_all" value="1" formtarget="_blank">Preview all {{ $results->count() }} cards</button>
                     @if(\App\Support\ExaminationAccess::canManage(auth()->user()) && !empty($configuration['url']) && !empty($configuration['token']))
                         <button class="portal-action mt-4 px-4 py-2" formaction="{{ route('examinations.sms.send') }}" name="link_only" value="1">Send Link</button>
                     @endif

@@ -7,6 +7,21 @@
             </div>
         @endif
 
+        <form action="{{ route('attendance.scan') }}" method="POST" class="portal-panel mb-6 flex flex-wrap items-end gap-4 p-6" aria-labelledby="scan-attendance-title">
+            @csrf
+            <div class="w-full">
+                <h2 id="scan-attendance-title" class="text-lg font-semibold">Scanner Attendance</h2>
+                <p class="text-sm">Enter or scan a six-digit Std. ID to mark today's attendance.</p>
+            </div>
+            @if(session('scan_success'))<p role="status" class="w-full text-sm text-green-300">{{ session('scan_success') }}</p>@endif
+            @error('std_id')<p role="alert" class="w-full text-sm text-red-300">{{ $message }}</p>@enderror
+            <label class="block text-sm">Std. ID
+                <input name="std_id" class="mt-1 block w-full font-mono" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"
+                    value="{{ old('std_id') }}" autocomplete="off" required @if(session('scan_success') || $errors->has('std_id')) autofocus @endif>
+            </label>
+            <button class="portal-action portal-action-primary px-4 py-2">Mark Attendance</button>
+        </form>
+
         <!-- Filter / Selection Section -->
         <div class="portal-panel p-6 mb-6">
             <h1 class="portal-heading">Daily Attendance Register</h1>
@@ -56,7 +71,7 @@
                         <table class="min-w-full text-left text-sm">
                             <thead class="bg-gray-100 dark:bg-gray-950 text-gray-500 dark:text-gray-400 font-semibold uppercase text-xs">
                                 <tr>
-                                    <th class="px-4 py-3">Roll No</th>
+                                    <th class="px-4 py-3">Std. ID</th>
                                     <th class="px-4 py-3">Student Info</th>
                                     <th class="px-4 py-3 min-w-[300px]">Attendance Status</th>
                                     <th class="px-4 py-3">Time In</th>

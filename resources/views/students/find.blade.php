@@ -6,7 +6,7 @@
     <div class="max-w-4xl">
         <section class="portal-panel p-6" aria-label="Student search">
             <label for="live-search" class="font-semibold">Student name or identifier</label>
-            <p id="search-help" class="mt-1 text-sm text-gray-400">Search by name, roll number, B-Form, or RFID card.</p>
+            <p id="search-help" class="mt-1 text-sm text-gray-400">Search by name, Std. ID, B-Form, or RFID card.</p>
             <div class="relative mt-4">
                 <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-gray-400">
                     <x-dashboard.icon name="search" />
@@ -55,7 +55,7 @@
                 const badge = item.querySelector('[data-status]');
                 const id = encodeURIComponent(student.id);
                 item.querySelector('[data-name]').textContent = student.name;
-                item.querySelector('[data-details]').textContent = [student.roll_number, student.academic_class?.name, student.father_name].filter(Boolean).join(' · ');
+                item.querySelector('[data-details]').textContent = ['Std. ID ' + student.roll_number, student.academic_class?.name, student.father_name].filter(Boolean).join(' · ');
                 item.querySelector('[data-profile]').href = studentUrl + '/' + id;
                 item.querySelector('[data-edit]').href = studentUrl + '/' + id + '/edit';
                 badge.textContent = student.status;

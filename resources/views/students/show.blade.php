@@ -21,7 +21,7 @@
                     </div>
                     
                     <h3 class="text-xl font-bold text-gray-900 dark:text-white uppercase">{{ $student->name }}</h3>
-                    <p class="text-sm text-gray-500 font-medium mt-1">Roll No: <span class="text-gray-900 dark:text-gray-200 font-bold">{{ $student->roll_number }}</span></p>
+                    <p class="text-sm text-gray-500 font-medium mt-1">Std. ID <span class="text-gray-900 dark:text-gray-200 font-bold">{{ $student->roll_number }}</span></p>
                     
                     <div class="mt-4">
                         <span class="px-3 py-1 rounded-full text-xs font-bold uppercase

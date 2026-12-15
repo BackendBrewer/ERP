@@ -10,8 +10,8 @@
     </x-slot>
     <x-assignment-feedback />
     <div class="mb-5 flex flex-wrap gap-3">
-        <a href="{{ route('examinations.print', $exam->id) }}" class="portal-action portal-action-primary px-4 py-2 text-sm">
-            {{ $canEdit ? 'Proofread Result Sheet' : 'Print / Save PDF' }}
+        <a href="{{ route('examinations.print', ['exam' => $exam->id, $canEdit ? 'review' : 'pdf' => 1]) }}" class="portal-action portal-action-primary px-4 py-2 text-sm">
+            {{ $canEdit ? 'Proofread Result Sheet' : 'Preview Result Sheet' }}
         </a>
     </div>
 
@@ -55,7 +55,7 @@
                     @endif
                     <div class="portal-table-scroll" tabindex="0" role="region" aria-label="{{ $paper->subject_name }} marks">
                         <table class="min-w-[20rem] text-left text-sm">
-                            <thead><tr><th scope="col" class="p-3">Roll no.</th><th scope="col" class="p-3">Student</th><th scope="col" class="p-3">Marks</th></tr></thead>
+                            <thead><tr><th scope="col" class="p-3">Std. ID</th><th scope="col" class="p-3">Student</th><th scope="col" class="p-3">Marks</th></tr></thead>
                             <tbody class="divide-y divide-gray-200">
                                 @foreach($paper->students as $student)
                                     @php

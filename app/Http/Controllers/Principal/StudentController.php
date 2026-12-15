@@ -6,6 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Student;
 use App\Models\AcademicClass;
 use App\Models\Section;
+use App\Support\PrintSelection;
+use App\Support\ReportPreview;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -29,7 +32,13 @@ class StudentController extends Controller
         $query = Student::with(['academicClass', 'section'])
                         ->where('academy_id', $academyId);
 
-        // Filters
+        $students = $this->directoryFilters($query, $request)->latest()->paginate(20)->withQueryString();
+
+        return view('students.index', compact('students', 'classes'));
+    }
+
+    private function directoryFilters(Builder $query, Request $request): Builder
+    {
         if ($request->filled('class_id')) {
             $query->where('academic_class_id', $request->class_id);
         }
@@ -41,14 +50,13 @@ class StudentController extends Controller
             $query->where(function($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
                   ->orWhere('roll_number', 'like', "%{$search}%")
+                  ->orWhere('legacy_roll_number', $search)
                   ->orWhere('rfid_card_number', 'like', "%{$search}%") // Scanner Ready
                   ->orWhere('mobile', 'like', "%{$search}%");
             });
         }
 
-        $students = $query->latest()->paginate(20);
-
-        return view('students.index', compact('students', 'classes'));
+        return $query;
     }
 
     // ==========================================
@@ -59,16 +67,18 @@ class StudentController extends Controller
         $search = $request->input('query');
         $academyId = Auth::user()->academy_id;
 
-        $students = Student::with(['academicClass', 'section'])
+        $students = Student::with(['academicClass:id,name', 'section:id,name'])
             ->where('academy_id', $academyId)
             ->where(function($q) use ($search) {
                 $q->where('rfid_card_number', $search) // Exact match for Barcode/RFID scanner
                   ->orWhere('roll_number', 'like', "%{$search}%")
+                  ->orWhere('legacy_roll_number', $search)
                   ->orWhere('name', 'like', "%{$search}%")
                   ->orWhere('cnic_bform', 'like', "%{$search}%");
             })
-            ->take(10) // Fast rendering k liye sirf top 10 results
-            ->get();
+            ->orderByRaw('CASE WHEN roll_number = ? THEN 0 ELSE 1 END', [$search])
+            ->orderBy('name')->take(10)
+            ->get(['id', 'name', 'roll_number', 'father_name', 'photo', 'status', 'academic_class_id', 'section_id']);
 
         return response()->json($students);
     }
@@ -81,22 +91,6 @@ class StudentController extends Controller
         $academyId = Auth::user()->academy_id;
         $classes = AcademicClass::where('academy_id', $academyId)->get();
         return view('admission.create', compact('classes'));
-    }
-
-    public function store(Request $request)
-    {
-        // Validation logic yahan aayegi
-        $data = $request->except(['_token', 'photo', 'inquiry_id']);
-        $data['academy_id'] = Auth::user()->academy_id;
-        
-        // Image Upload Logic
-        if ($request->hasFile('photo')) {
-            $data['photo'] = $request->file('photo')->store('student_photos', 'public');
-        }
-
-        Student::create($data);
-
-        return redirect()->route('students.index')->with('success', 'Student admitted successfully!');
     }
 
     // ==========================================
@@ -132,7 +126,7 @@ class StudentController extends Controller
     {
         $student = Student::where('academy_id', Auth::user()->academy_id)->findOrFail($id);
         
-        $data = $request->except(['_token', '_method', 'photo', 'inquiry_id']);
+        $data = $request->except(['_token', '_method', 'photo', 'inquiry_id', 'academy_id', 'roll_number', 'legacy_roll_number']);
         
         if ($request->hasFile('photo')) {
             $data['photo'] = $request->file('photo')->store('student_photos', 'public');
@@ -203,7 +197,7 @@ class StudentController extends Controller
 
             case 'print':
                 // Redirects to the landscape print view with selected IDs
-                return redirect()->route('students.print', ['ids' => implode(',', $ids)]);
+                return redirect()->route('students.print', ['ids' => implode(',', $ids), 'pdf' => 1]);
 
             default:
                 $msg = "No valid action selected.";
@@ -217,26 +211,16 @@ class StudentController extends Controller
     // ==========================================
     public function printList(Request $request)
     {
-        $academy = Auth::user()->academy; // Assuming User belongsTo Academy
-        
-        // IDs comma-separated pass hongi bulk action se
-        if ($request->has('ids')) {
-            $ids = explode(',', $request->ids);
-            $students = Student::with(['academicClass', 'section'])
-                               ->where('academy_id', $academy->id)
-                               ->whereIn('id', $ids)
-                               ->get();
-        } else {
-            // Agar koi bulk select nahi kiya tu filters k mutabiq print nikal dega
-            $students = Student::with(['academicClass', 'section'])
-                               ->where('academy_id', $academy->id)
-                               ->when($request->class_id, fn($q, $id) => $q->where('academic_class_id', $id))
-                               ->when($request->status, fn($q, $status) => $q->where('status', $status))
-                               ->get();
-        }
+        $academy = $request->user()->academy;
+        abort_unless($academy, 403);
+        $data = $request->validate(['ids' => [$request->isMethod('POST') ? 'required' : 'sometimes', 'string', 'regex:/\A[0-9,]+\z/']]);
+        $students = Student::with(['academicClass:id,name', 'section:id,name'])
+            ->where('academy_id', $academy->id)
+            ->when(isset($data['ids']), fn ($query) => $query->whereIntegerInRaw('id', PrintSelection::ids($data['ids'])),
+                fn ($query) => $this->directoryFilters($query, $request))
+            ->latest()->orderBy('id')->get(['id', 'academic_class_id', 'section_id', 'roll_number', 'name', 'father_name', 'mobile', 'status']);
 
-        // Return a specialized print view
-        return view('students.print', compact('students', 'academy'));
+        return ReportPreview::respond($request, 'students.print', compact('students', 'academy'), 'Students List');
     }
 
     // ==========================================
@@ -269,7 +253,7 @@ class StudentController extends Controller
                     'Mobile',
                     $student->mobile,
                     Auth::user()->academy->name ?? 'MSZ ERP',
-                    "Roll No: {$student->roll_number}, Class: {$className}{$sectionName}"
+                    "Std. ID: {$student->roll_number}, Class: {$className}{$sectionName}"
                 ]);
             }
             fclose($file);

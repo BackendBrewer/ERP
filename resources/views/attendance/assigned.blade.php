@@ -38,7 +38,7 @@
                     <table class="min-w-[30rem] text-left text-sm">
                         <thead>
                             <tr>
-                                <th scope="col" class="px-3 py-3">Roll no.</th>
+                                <th scope="col" class="px-3 py-3">Std. ID</th>
                                 <th scope="col" class="px-3 py-3">Student</th>
                                 <th scope="col" class="px-3 py-3">Saved status</th>
                                 <th scope="col" class="px-3 py-3">Update status</th>

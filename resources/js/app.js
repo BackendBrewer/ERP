@@ -23,4 +23,22 @@ Alpine.data('dashboardShell', () => ({
     },
 }));
 
+Alpine.data('awardMarks', () => ({
+    pack(event) {
+        const fields = event.formData;
+        const rows = { marks: {}, excluded: {} };
+
+        for (const [field, value] of [...fields]) {
+            const match = field.match(/^(marks|excluded)\[(\d+)\]$/);
+            if (!match) continue;
+
+            const [, kind, student] = match;
+            rows[kind][student] = value === '' ? null : value;
+            fields.delete(field);
+        }
+
+        fields.set('award_rows', JSON.stringify(rows));
+    },
+}));
+
 Alpine.start();
