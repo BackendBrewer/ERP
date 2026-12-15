@@ -51,7 +51,7 @@
                             <tr>
                                 <td>{{ $student->roll_number }}</td>
                                 <td>{{ $student->name }}</td>
-                                <td class="numeric">{{ $mark?->absent ? 'Absent' : ($mark?->marks ?? 'Pending') }}</td>
+                                <td class="numeric">{{ $mark?->excluded ? 'Excluded' : ($mark?->absent ? 'Absent' : ($mark?->marks ?? 'Pending')) }}</td>
                                 <td class="numeric">{{ $mark?->marks !== null ? number_format($mark->marks * 100 / $paper->max_marks, 2).'%' : '—' }}</td>
                             </tr>
                         @empty

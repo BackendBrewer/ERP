@@ -1,4 +1,23 @@
 @media screen {
+    .erp-module-page .exam-filters {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+        align-items: end;
+        gap: .85rem;
+    }
+
+    .erp-module-page .exam-table {
+        width: 100%;
+        border-collapse: collapse;
+        text-align: left;
+        font-size: .875rem;
+    }
+
+    .erp-module-page .exam-table :is(th, td) {
+        padding: .65rem .75rem;
+        border-bottom: 1px solid var(--portal-divider);
+    }
+
     .erp-module-page .portal-content {
         --portal-divider: rgb(190 231 229 / 17%);
         --portal-surface: rgb(9 29 38 / 57%);

@@ -7,6 +7,7 @@ use App\Http\Controllers\ClassAnnouncementController;
 use App\Http\Controllers\CoordinatorStudentController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ExaminationController;
+use App\Http\Controllers\ExaminationReportController;
 use App\Http\Controllers\Principal\AdmissionController;
 use App\Http\Controllers\Principal\ClassController;
 use App\Http\Controllers\Principal\HRController;
@@ -26,6 +27,8 @@ Route::get('/', function () {
 });
 
 // Auth Required Routes
+Route::get('/result-card/shared', [ExaminationReportController::class, 'shared'])->middleware(['signed', 'throttle:30,1'])->name('examinations.shared');
+
 Route::middleware(['auth', 'verified'])->group(function () {
     
     // Central Dashboard Redirector
@@ -45,11 +48,21 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/attendance/reports', [AttendanceReportController::class, 'index'])->name('attendance.report');
     Route::prefix('examinations')->name('examinations.')->group(function () {
         Route::get('/', [ExaminationController::class, 'index'])->name('index');
+        Route::get('/award-lists/add', [ExaminationController::class, 'awardForm'])->name('awards.create');
+        Route::post('/award-lists', [ExaminationController::class, 'storeAward'])->name('awards.store');
+        Route::get('/process', [ExaminationController::class, 'processForm'])->name('process');
+        Route::post('/process', [ExaminationController::class, 'process'])->name('process.store');
+        Route::get('/result-cards', [ExaminationReportController::class, 'cards'])->name('cards');
+        Route::post('/result-cards/print', [ExaminationReportController::class, 'cards'])->name('cards.print');
+        Route::get('/result-sheet', [ExaminationReportController::class, 'sheet'])->name('sheet');
+        Route::get('/result-sms', [ExaminationReportController::class, 'sms'])->name('sms');
+        Route::post('/result-sms', [ExaminationReportController::class, 'send'])->middleware('throttle:10,1')->name('sms.send');
         Route::post('/', [ExaminationController::class, 'store'])->name('store');
         Route::get('/{exam}', [ExaminationController::class, 'show'])->whereNumber('exam')->name('show');
         Route::get('/{exam}/print', [ExaminationController::class, 'print'])->whereNumber('exam')->name('print');
         Route::post('/{exam}/papers', [ExaminationController::class, 'addPaper'])->whereNumber('exam')->name('papers.store');
         Route::put('/{exam}/papers/{paper}', [ExaminationController::class, 'saveMarks'])->whereNumber(['exam', 'paper'])->name('marks.update');
+        Route::delete('/{exam}/papers/{paper}', [ExaminationController::class, 'deletePaper'])->whereNumber(['exam', 'paper'])->name('awards.destroy');
         Route::post('/{exam}/publish', [ExaminationController::class, 'publish'])->whereNumber('exam')->name('publish');
     });
 

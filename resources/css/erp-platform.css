@@ -254,6 +254,54 @@ body.erp-dashboard {
     color: var(--dash-accent);
 }
 
+.erp-dashboard .dashboard-nav-group summary {
+    cursor: pointer;
+    list-style: none;
+}
+
+.erp-dashboard .dashboard-nav-group summary::-webkit-details-marker {
+    display: none;
+}
+
+.erp-dashboard .dashboard-nav-group .dashboard-nav-chevron {
+    width: 1rem;
+    height: 1rem;
+    margin-inline-start: auto;
+    transform: rotate(180deg);
+}
+
+.erp-dashboard .dashboard-nav-group[open] .dashboard-nav-chevron {
+    transform: rotate(-90deg);
+}
+
+.erp-dashboard .dashboard-nav-children {
+    display: grid;
+    padding-inline-start: .8rem;
+    margin-inline-start: 1rem;
+    border-inline-start: 1px solid var(--dash-line);
+}
+
+.erp-dashboard .dashboard-nav-children a {
+    padding: .55rem .6rem;
+    border-radius: .65rem;
+    color: var(--dash-muted);
+    font-size: .85rem;
+}
+
+.erp-dashboard .dashboard-nav-children a:is(:hover, [aria-current='page']) {
+    color: var(--dash-accent);
+    background: rgb(173 248 233 / 14%);
+}
+
+[data-sidebar-collapsed] .erp-dashboard .dashboard-sidebar :is(.dashboard-nav-chevron, .dashboard-nav-children) {
+    display: none;
+}
+
+.erp-dashboard .dashboard-drawer .dashboard-nav-group summary {
+    gap: .65rem;
+    padding: .4rem .8rem;
+}
+
 .erp-dashboard .dashboard-sidebar .dashboard-nav-link[aria-current='page']::before {
     position: absolute;
     top: 25%;

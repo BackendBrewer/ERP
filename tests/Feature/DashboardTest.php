@@ -13,6 +13,7 @@ use App\Models\SubjectGroup;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -384,6 +385,73 @@ class DashboardTest extends TestCase
         $this->get(route('attendance.report', ['section' => $section->id, 'filter' => 'absent', 'print' => 1]))->assertOk()
             ->assertSee('A4 landscape')->assertSee($absent->name)->assertDontSee($student->name)->assertDontSee('erp-module-page');
         $this->post(route('attendance.store'))->assertForbidden();
+    }
+
+    public function test_monthly_award_lists_process_across_sections_and_feed_reports(): void
+    {
+        $this->withoutVite();
+        $academy = Academy::create(['name' => 'North Academy']);
+        [$class, $section, $group] = $this->classroom($academy, 'Year 8');
+        $otherSection = Section::create(['academic_class_id' => $class->id, 'name' => 'Section B']);
+        $subject = Subject::create(['academy_id' => $academy->id, 'name' => 'Mathematics']);
+        $group->subjects()->attach($subject);
+        $student = $this->student($academy, $class, $section, $group, '301');
+        $excluded = $this->student($academy, $class, $section, $group, '302');
+        $absent = $this->student($academy, $class, $otherSection, $group, '303');
+        $principal = User::factory()->create(['academy_id' => $academy->id]);
+        $principal->assignRole(Role::findOrCreate('Principal'));
+        $this->actingAs($principal);
+
+        $period = ['month' => 10, 'year' => 2026];
+        $award = [...$period, 'section_id' => $section->id, 'subject_id' => $subject->id,
+            'name' => 'T1', 'test_type' => 'Monthly', 'max_marks' => 50];
+        $this->get(route('examinations.awards.create', [...$award, 'preview' => 1]))
+            ->assertOk()->assertSee($student->name)->assertDontSee($absent->name);
+        $this->assertDatabaseCount('examinations', 0);
+        $this->post(route('examinations.awards.store'), [...$award, 'marks' => [$student->id => 60]])
+            ->assertSessionHasErrors('marks');
+        $this->assertDatabaseCount('examinations', 0);
+        $this->post(route('examinations.awards.store'), [...$award, 'marks' => [$student->id => 40, $excluded->id => null],
+            'excluded' => [$excluded->id => 1]])->assertSessionHasNoErrors();
+        $this->post(route('examinations.awards.store'), [...$award, 'section_id' => $otherSection->id,
+            'marks' => [$absent->id => null]])->assertSessionHasNoErrors();
+        $this->post(route('examinations.awards.store'), [...$award, 'month' => 11,
+            'marks' => [$student->id => 45]])->assertSessionHasNoErrors();
+        $this->get(route('examinations.index', [...$period, 'section_id' => $section->id]))
+            ->assertOk()->assertSee('Mathematics')->assertViewHas('lists', fn ($lists) => $lists->total() === 1);
+
+        $process = route('examinations.process.store');
+        $batch = [...$period, 'class_id' => $class->id];
+        $this->get(route('examinations.process'))->assertOk()->assertSee('Year 8')->assertDontSee('Select section');
+        $this->post($process, $batch)->assertSessionHasErrors('results');
+        $this->assertSame(0, DB::table('examinations')->whereNotNull('published_at')->count());
+        $paper = DB::table('examination_papers')->join('examinations', 'examinations.id', '=', 'examination_id')
+            ->where('section_id', $otherSection->id)->sole(['examination_papers.id', 'examination_id']);
+        $this->put(route('examinations.marks.update', [$paper->examination_id, $paper->id]), ['marks' => [$absent->id => '-1']])
+            ->assertSessionHasNoErrors();
+        $this->post($process, $batch)->assertSessionHas('success', '2 award list(s) processed.');
+        $this->post($process, $batch)->assertSessionHas('success', 'All matching award lists were already processed.');
+        $this->assertSame(2, DB::table('examinations')->whereNotNull('published_at')->count());
+
+        $filters = [...$period, 'section_id' => $section->id];
+        $this->get(route('examinations.cards', $filters))->assertOk()->assertSee('80.00%')->assertDontSee($excluded->name);
+        $this->post(route('examinations.cards.print'), [...$filters, 'students' => [$student->id]])
+            ->assertOk()->assertSee('Mathematics')->assertDontSee($excluded->name);
+        $this->get(route('examinations.sheet', [...$filters, 'print' => 1, 'test_choices' => ['T1']]))
+            ->assertOk()->assertSee('T1 / Mathematics');
+        $this->get(route('examinations.sms', $filters))->assertOk()->assertSee('SMS sending requires');
+        $this->post(route('examinations.sms.send'), [...$filters, 'students' => [$student->id]])->assertSessionHasErrors('sms');
+
+        config(['services.result_sms' => ['url' => 'https://gateway.example/send', 'token' => 'test-token']]);
+        Http::fake(['gateway.example/*' => Http::response([], 202)]);
+        $this->post(route('examinations.sms.send'), [...$filters, 'students' => [$student->id], 'include_link' => 1])
+            ->assertSessionHas('success', '1 message(s) accepted by the SMS gateway.');
+        [$message] = Http::recorded()->sole();
+        $this->assertSame($student->mobile, $message['to']);
+        $link = str($message['message'])->afterLast(' ')->toString();
+        auth()->logout();
+        $this->get($link)->assertOk()->assertSee($student->name)->assertDontSee($excluded->name);
+        $this->get($link.'x')->assertForbidden();
     }
 
     private function classroom(Academy $academy, string $name): array

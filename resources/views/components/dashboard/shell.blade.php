@@ -35,8 +35,8 @@
         </div>
 
         <nav id="dashboard-sidebar-navigation" class="dashboard-sidebar-links" aria-label="Main navigation">
-            @foreach($navigation as [$target, $label, $icon, $active])
-                <x-dashboard.nav-item :target="$target" :label="$label" :icon="$icon" :active="$active" />
+            @foreach($navigation as $item)
+                <x-dashboard.nav-entry :item="$item" />
             @endforeach
         </nav>
 
@@ -105,8 +105,8 @@
             <form method="dialog"><button type="submit" autofocus aria-label="Close navigation"><x-dashboard.icon name="close" /></button></form>
         </header>
         <nav aria-label="Dashboard destinations">
-            @foreach($navigation as [$target, $label, $icon, $active])
-                <x-dashboard.nav-item :target="$target" :label="$label" :icon="$icon" :active="$active" />
+            @foreach($navigation as $item)
+                <x-dashboard.nav-entry :item="$item" mobile />
             @endforeach
         </nav>
     </dialog>

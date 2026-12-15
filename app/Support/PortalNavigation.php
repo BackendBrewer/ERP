@@ -77,7 +77,15 @@ class PortalNavigation
 
         $reception = $user->hasRole('Reception Coordinator');
         if ($leadership || $reception || ExaminationAccess::sections($user)->exists()) {
-            $items[] = ['examinations.index', $reception && ! $leadership ? 'Published Results' : 'Examinations', 'book', 'examinations.*'];
+            $children = ExaminationAccess::canManage($user) ? [
+                ['examinations.index', 'Manage Award Lists', ['examinations.index', 'examinations.show']],
+                ['examinations.awards.create', 'Add Award List', 'examinations.awards.create'],
+                ['examinations.process', 'Process Result', 'examinations.process'],
+                ['examinations.sms', 'Send Result SMS', 'examinations.sms'],
+            ] : [['examinations.index', 'Published Results', ['examinations.index', 'examinations.show']]];
+            $children[] = ['examinations.cards', 'Print Result Card', 'examinations.cards'];
+            $children[] = ['examinations.sheet', 'Result Sheet Class Wise', 'examinations.sheet'];
+            $items[] = ['examinations.index', 'Examination', 'check', 'examinations.*', $children];
         }
         if ($leadership || $reception || ExaminationAccess::sections($user, 'can_mark_attendance')->exists()) {
             $items[] = ['attendance.report', 'Attendance Reports', 'calendar', 'attendance.report'];
