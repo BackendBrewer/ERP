@@ -6,6 +6,8 @@ use App\Models\Academy;
 use App\Support\ExaminationAccess;
 use App\Support\PrintSelection;
 use App\Support\ReportPreview;
+use App\Support\ResultCardDetails;
+use App\Support\ResultCardPdf;
 use Illuminate\Http\Client\Pool;
 use Illuminate\Http\Client\Response;
 use Illuminate\Http\Request;
@@ -59,7 +61,13 @@ class ExaminationReportController extends Controller
                 return ReportPreview::respond($request, 'examinations.class-sheet-print', compact('academy', 'results', 'filters', 'section', 'panels'), 'Class Result Sheet', 'Legal-L');
             }
 
-            return ReportPreview::respond($request, 'examinations.period-print', compact('academy', 'results', 'filters', 'section'), 'Result Cards');
+            $details = ResultCardDetails::load($academy->id, $filters, $results);
+            if ($request->boolean('pdf') && $results->isNotEmpty()) {
+                return ReportPreview::pdf($academy, 'Result Cards', 'A4', true,
+                    fn ($pdf, $brand) => (new ResultCardPdf($pdf, $academy, $details, $section, $brand))->render($results));
+            }
+
+            return ReportPreview::respond($request, 'examinations.period-print', compact('academy', 'results', 'details', 'section'), 'Result Cards', 'A4', true);
         }
 
         $groups = $section && $mode === 'sheet' ? DB::table('subject_groups')->where('academy_id', $user->academy_id)
@@ -132,9 +140,13 @@ class ExaminationReportController extends Controller
         abort_unless($academy->is_enabled, 404);
         $results = $this->results($academy->id, $filters);
         abort_unless($results->count() === 1, 404);
+        $section = DB::table('sections')->join('academic_classes as classes', 'classes.id', '=', 'sections.academic_class_id')
+            ->where('sections.id', $filters['section_id'])->where('classes.academy_id', $academy->id)
+            ->first(['sections.name', 'classes.name as class_name']);
+        $details = ResultCardDetails::load($academy->id, $filters, $results);
 
         return response()->view('examinations.period-print', [
-            'academy' => $academy, 'results' => $results, 'section' => null, 'filters' => $filters,
+            'academy' => $academy, 'results' => $results, 'section' => $section, 'details' => $details,
         ])->header('Cache-Control', 'private, no-store')->header('Referrer-Policy', 'no-referrer');
     }
 
@@ -183,7 +195,7 @@ class ExaminationReportController extends Controller
         }
 
         $entries = $query->orderBy('exam.exam_date')->orderBy('exam.name')->orderBy('subjects.name')
-            ->get(['students.id', 'students.roll_number', 'students.name', 'students.father_name', 'students.mobile',
+            ->get(['students.id', 'students.roll_number', 'students.name', 'students.father_name', 'students.mobile', 'students.photo',
                 'paper.id as paper_id', 'subjects.id as subject_id', 'subjects.name as subject_name', 'exam.name as test',
                 'paper.max_marks', 'mark.marks', 'mark.absent']);
         $results = $entries->groupBy('id')->map(function ($entries) {

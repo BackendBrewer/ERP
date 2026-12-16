@@ -148,18 +148,15 @@ class ExaminationController extends Controller
             $section = $this->awardSection($user, $data, true);
             $period = ExaminationAccess::period($data);
             $test = ['section_id' => $section->id, 'name' => $data['name']];
-            $exam = $this->matchingTest($data)->lockForUpdate()->first();
+            $exam = $this->matchingTest($data)->whereNull('published_at')->lockForUpdate()->first();
             if ($this->matchingAward($data)) {
                 throw ValidationException::withMessages(['subject_id' => 'This award list already exists. Open it from Manage Award Lists.']);
-            }
-            if ($exam?->published_at) {
-                throw ValidationException::withMessages(['name' => 'This test has already been processed. Use a different test name for another award list.']);
             }
             $examId = $exam?->id ?? DB::table('examinations')->insertGetId([...$test, 'exam_date' => $period[0],
                 'created_at' => now(), 'updated_at' => now()]);
             $paperId = DB::table('examination_papers')->insertGetId(['examination_id' => $examId,
                 'subject_id' => $data['subject_id'], 'max_marks' => $data['max_marks'], 'added_by' => $user->id, 'created_at' => now()]);
-            $this->writeMarks($user, (object) [...$test, 'class_id' => $section->class_id],
+            $this->writeMarks($user, (object) [...$test, 'class_id' => $section->class_id, 'published_at' => null],
                 (object) ['id' => $paperId, 'subject_id' => $data['subject_id'], 'max_marks' => $data['max_marks']], $data);
 
             return [$examId, $paperId];
@@ -171,8 +168,9 @@ class ExaminationController extends Controller
     public function deletePaper(Request $request, int $exam, int $paper)
     {
         DB::transaction(function () use ($request, $exam, $paper) {
-            $this->draft($request->user(), $exam);
-            abort_unless(DB::table('examination_papers')->where('examination_id', $exam)->where('id', $paper)->delete(), 404);
+            $user = $request->user();
+            $this->managedExam($user, $exam);
+            abort_unless($this->managedPaper($user, $exam, $paper)->delete(), 404);
             if (! DB::table('examination_papers')->where('examination_id', $exam)->exists()) {
                 DB::table('examinations')->where('id', $exam)->delete();
             }
@@ -277,13 +275,19 @@ class ExaminationController extends Controller
         $user = $request->user();
         $this->unpackAwardRows($request);
         DB::transaction(function () use ($user, $request, $exam, $paper) {
-            $exam = $this->draft($user, $exam);
-            $paper = DB::table('examination_papers')->where('examination_id', $exam->id)->where('id', $paper)->first();
-            abort_unless($paper, 404);
+            $exam = $request->routeIs('examinations.awards.update')
+                ? $this->managedExam($user, $exam)
+                : $this->draft($user, $exam);
+            $paperQuery = $this->managedPaper($user, $exam->id, $paper);
+            $paper = $paperQuery->firstOrFail();
             $this->writeMarks($user, $exam, $paper, $request->validate($this->markRules()));
+
+            if ($paper->added_by === null && DB::table('examination_marks')->where('examination_paper_id', $paper->id)->exists()) {
+                $paperQuery->update(['added_by' => $user->id]);
+            }
         });
 
-        return ($request->boolean('award_form')
+        return ($request->routeIs('examinations.awards.update') || $request->boolean('award_form')
             ? redirect()->route('examinations.awards.create', ['exam' => $exam, 'paper' => $paper])
             : redirect()->route('examinations.show', $exam))->with('success', 'Marks saved.');
     }
@@ -309,7 +313,11 @@ class ExaminationController extends Controller
     {
         $excluded = $data['excluded'] ?? [];
         $input = $data['marks'] + array_fill_keys(array_keys($excluded), null);
-        $ids = $this->roster($user, $exam, $paper->subject_id)->whereIntegerInRaw('students.id', array_keys($input))->pluck('id')->all();
+        $ids = $exam->published_at
+            ? DB::table('examination_marks as mark')->join('students', 'students.id', '=', 'mark.student_id')
+                ->where('mark.examination_paper_id', $paper->id)->where('students.academy_id', $user->academy_id)
+                ->whereIntegerInRaw('mark.student_id', array_keys($input))->pluck('mark.student_id')->all()
+            : $this->roster($user, $exam, $paper->subject_id)->whereIntegerInRaw('students.id', array_keys($input))->pluck('id')->all();
         abort_if(array_diff(array_keys($input), $ids), 403);
 
         $delete = [];
@@ -317,6 +325,9 @@ class ExaminationController extends Controller
         foreach ($input as $student => $value) {
             $skip = isset($excluded[$student]);
             if (! $skip && $value === null) {
+                if ($exam->published_at) {
+                    throw ValidationException::withMessages(['marks' => 'Enter marks, record an absence, or exclude the student.']);
+                }
                 $delete[] = $student;
                 continue;
             }
@@ -407,11 +418,23 @@ class ExaminationController extends Controller
 
     private function draft(User $user, int $id): stdClass
     {
-        abort_unless(ExaminationAccess::canManage($user), 403);
-        $exam = $this->exam($user, $id, true);
+        $exam = $this->managedExam($user, $id);
         abort_if($exam->published_at, 409, 'Published results are locked.');
 
         return $exam;
+    }
+
+    private function managedExam(User $user, int $id): stdClass
+    {
+        abort_unless(ExaminationAccess::canManage($user), 403);
+
+        return $this->exam($user, $id, true);
+    }
+
+    private function managedPaper(User $user, int $exam, int $paper): \Illuminate\Database\Query\Builder
+    {
+        return DB::table('examination_papers')->where('examination_id', $exam)->where('id', $paper)
+            ->whereIn('subject_id', DB::table('subjects')->where('academy_id', $user->academy_id)->select('id'));
     }
 
     private function subjects(User $user, stdClass $exam): \Illuminate\Database\Query\Builder

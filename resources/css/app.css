@@ -1,5 +1,6 @@
 @import './erp-platform.css';
 @import './erp-modules.css';
+@import './erp-entry.css';
 
 @tailwind base;
 @tailwind components;

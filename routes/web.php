@@ -65,6 +65,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/{exam}/print', [ExaminationController::class, 'print'])->middleware('throttle:reports')->whereNumber('exam')->name('print');
         Route::post('/{exam}/papers', [ExaminationController::class, 'addPaper'])->whereNumber('exam')->name('papers.store');
         Route::put('/{exam}/papers/{paper}', [ExaminationController::class, 'saveMarks'])->whereNumber(['exam', 'paper'])->name('marks.update');
+        Route::put('/award-lists/{exam}/{paper}', [ExaminationController::class, 'saveMarks'])->whereNumber(['exam', 'paper'])->name('awards.update');
         Route::delete('/{exam}/papers/{paper}', [ExaminationController::class, 'deletePaper'])->whereNumber(['exam', 'paper'])->name('awards.destroy');
         Route::post('/{exam}/publish', [ExaminationController::class, 'publish'])->whereNumber('exam')->name('publish');
     });
@@ -150,6 +151,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::middleware(['academy', 'permission:view students'])->group(function () {
         Route::get('students/find', [StudentController::class, 'find'])->name('students.find');
         Route::get('/students', [StudentController::class, 'index'])->name('students.index');
+        Route::get('/students/pass-out', [StudentController::class, 'index'])->defaults('status', 'Pass out')->name('students.passOut');
+        Route::get('/students/struck-off', [StudentController::class, 'index'])->defaults('status', 'Struck off')->name('students.struckOff');
+        Route::match(['get', 'post'], '/students/pass-out/print', [StudentController::class, 'printList'])->defaults('status', 'Pass out')->middleware('throttle:reports')->name('students.passOut.print');
+        Route::match(['get', 'post'], '/students/struck-off/print', [StudentController::class, 'printList'])->defaults('status', 'Struck off')->middleware('throttle:reports')->name('students.struckOff.print');
         Route::get('/students/export-contacts', [StudentController::class, 'exportContacts'])->middleware('throttle:reports')->name('students.export');
         Route::get('/students/live-search', [StudentController::class, 'liveSearch'])->middleware('throttle:live-search')->name('students.liveSearch');
         Route::post('/students/{id}/status', [StudentController::class, 'updateStatus'])->middleware('permission:edit students')->whereNumber('id')->name('students.updateStatus');
@@ -162,6 +167,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/students/{student}/edit', [StudentController::class, 'edit'])->middleware('permission:edit students')->whereNumber('student')->name('students.edit');
         Route::match(['PUT', 'PATCH'], '/students/{student}', [StudentController::class, 'update'])->middleware('permission:edit students')->whereNumber('student')->name('students.update');
         Route::delete('/students/{student}', [StudentController::class, 'destroy'])->middleware('permission:delete students')->whereNumber('student')->name('students.destroy');
+        Route::delete('/students/{student}/permanent', [StudentController::class, 'forceDestroy'])->middleware('permission:delete students')->whereNumber('student')->name('students.forceDestroy');
     });
 
     // 6. Admission Inquiries

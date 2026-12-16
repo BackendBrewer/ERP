@@ -29,17 +29,6 @@
         </form>
         <form id="bulk-action-form" action="{{ route('inquiries.bulkDelete') }}" method="POST">
             @csrf
-            
-            <!-- Bulk Delete Button (Hidden by default, shown when checkboxes are selected) -->
-            @can('manage inquiries')
-            <div id="bulk-actions" class="portal-toolbar hidden mb-4 no-print p-3 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 rounded-md">
-                <span class="text-sm font-semibold text-red-700 dark:text-red-300"><span id="selected-count">0</span> inquiries selected</span>
-                <button type="submit" onclick="return confirm('Are you sure you want to delete selected inquiries?');" class="portal-action portal-action-danger text-xs font-bold px-4 py-2">
-                    Delete Selected
-                </button>
-            </div>
-            @endcan
-
             <div id="print-area" tabindex="0" role="region" aria-label="Admission inquiries table" class="portal-table-scroll portal-panel overflow-x-auto w-full transition-colors">
 
 
@@ -48,21 +37,32 @@
                     <thead class="uppercase tracking-wider border-b-2 border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-950 text-gray-500 dark:text-gray-400 text-xs font-semibold">
                         <tr>
                             <th class="px-4 py-4 w-10 no-print">
-                                <input type="checkbox" id="select-all" class="rounded border-gray-300 dark:border-gray-700 dark:bg-gray-800 text-blue-600 focus:ring-blue-500 cursor-pointer">
+                                <input type="checkbox" id="select-all" aria-label="Select all inquiries on this page" @disabled($inquiries->isEmpty()) class="rounded border-gray-300 dark:border-gray-700 dark:bg-gray-800 text-blue-600 focus:ring-blue-500 cursor-pointer">
                             </th>
                             <th class="px-6 py-4">Date</th>
                             <th class="px-6 py-4">Student Name</th>
                             <th class="px-6 py-4">Contact</th>
                             <th class="px-6 py-4">Class</th>
                             <th class="px-6 py-4">Status</th>
-                            <th class="px-6 py-4 no-print text-right">Actions</th>
+                            <th scope="col" class="px-6 py-4 no-print text-right">
+                                <div class="flex items-center justify-end gap-3">
+                                    <span>Actions</span>
+                                    @can('manage inquiries')
+                                        <div id="bulk-actions" hidden>
+                                            <button type="submit" id="delete-selected" class="portal-action portal-action-danger text-xs font-bold normal-case px-3 py-1.5">
+                                                Delete Selected
+                                            </button>
+                                        </div>
+                                    @endcan
+                                </div>
+                            </th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
                         @forelse($inquiries as $inq)
                             <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/50 transition border-b border-gray-50 dark:border-gray-800/60 inquiry-row">
                                 <td class="px-4 py-4 no-print">
-                                    <input type="checkbox" name="ids[]" value="{{ $inq->id }}" class="inquiry-checkbox rounded border-gray-300 dark:border-gray-700 dark:bg-gray-800 text-blue-600 focus:ring-blue-500 cursor-pointer">
+                                    <input type="checkbox" name="ids[]" value="{{ $inq->id }}" aria-label="Select inquiry for {{ $inq->name }}" class="inquiry-checkbox rounded border-gray-300 dark:border-gray-700 dark:bg-gray-800 text-blue-600 focus:ring-blue-500 cursor-pointer">
                                 </td>
                                 <td class="px-6 py-4 text-gray-600 dark:text-gray-400">{{ $inq->created_at->format('d M, Y') }}</td>
                                 <td class="px-6 py-4 font-medium text-gray-900 dark:text-white">{{ $inq->name }} <br> <span class="text-xs text-gray-500 dark:text-gray-400 font-normal">S/O: {{ $inq->father_name }}</span></td>
@@ -96,39 +96,31 @@
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             const selectAll = document.getElementById('select-all');
-            const checkboxes = document.querySelectorAll('.inquiry-checkbox');
+            const checkboxes = Array.from(document.querySelectorAll('.inquiry-checkbox'));
             const bulkActions = document.getElementById('bulk-actions');
-            const selectedCount = document.getElementById('selected-count');
+            const deleteSelected = document.getElementById('delete-selected');
 
-            function updateBulkActionsVisibility() {
-                if (!bulkActions) return;
-                const checkedCount = document.querySelectorAll('.inquiry-checkbox:checked').length;
-                selectedCount.textContent = checkedCount;
-                if (checkedCount > 0) {
-                    bulkActions.classList.remove('hidden');
-                } else {
-                    bulkActions.classList.add('hidden');
+            function updateSelection() {
+                const checkedCount = checkboxes.filter(box => box.checked).length;
+                selectAll.checked = checkedCount > 0 && checkedCount === checkboxes.length;
+                selectAll.indeterminate = checkedCount > 0 && checkedCount < checkboxes.length;
+                if (bulkActions) {
+                    bulkActions.hidden = checkedCount === 0;
+                    deleteSelected.textContent = checkedCount ? `Delete Selected (${checkedCount})` : 'Delete Selected';
                 }
             }
 
-            // Select All logic
             selectAll.addEventListener('change', function() {
                 checkboxes.forEach(cb => cb.checked = this.checked);
-                updateBulkActionsVisibility();
+                updateSelection();
             });
-
-            // Individual checkbox logic
-            checkboxes.forEach(cb => {
-                cb.addEventListener('change', function() {
-                    updateBulkActionsVisibility();
-                    // Uncheck "Select All" if any individual is unchecked
-                    if (!this.checked) selectAll.checked = false;
-                    // Check "Select All" if all individuals are checked
-                    if (document.querySelectorAll('.inquiry-checkbox:checked').length === checkboxes.length) {
-                        selectAll.checked = true;
-                    }
-                });
+            checkboxes.forEach(cb => cb.addEventListener('change', updateSelection));
+            document.getElementById('bulk-action-form').addEventListener('submit', function(event) {
+                if (!deleteSelected || !checkboxes.some(box => box.checked) || !confirm('Delete the selected inquiries?')) {
+                    event.preventDefault();
+                }
             });
+            updateSelection();
         });
 
         function previewSelected() {

@@ -34,6 +34,7 @@ class StudentDetails
             'admission_date' => 'nullable|date_format:Y-m-d',
             'attendance_start_date' => 'nullable|date_format:Y-m-d',
             'status' => 'sometimes|in:Active,Pass out,Struck off',
+            'struck_off_reason' => 'nullable|string|max:1000',
             'photo' => 'nullable|image|max:5120|dimensions:max_width=4096,max_height=4096',
         ];
     }

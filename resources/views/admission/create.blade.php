@@ -1,6 +1,6 @@
 <x-app-layout :title="isset($student) ? 'Edit Student' : 'New Admission'">
     @php
-        $backRoute = auth()->user()->can('view students') ? 'students.index' : auth()->user()->dashboardRoute();
+        $backRoute = auth()->user()->can('view students') ? ($listRoute ?? 'students.index') : auth()->user()->dashboardRoute();
         $storeRoute = request()->routeIs('admission.create') ? 'admission.store' : 'students.store';
     @endphp
     <div class="min-w-0">
@@ -10,7 +10,7 @@
                 {{ isset($student) ? 'Edit Student Details' : 'New Admission Form' }}
             </h1>
             <a href="{{ route($backRoute) }}" class="text-sm text-gray-600 dark:text-gray-400 hover:underline">
-                &larr; {{ $backRoute === 'students.index' ? 'Back to Directory' : 'Back to Dashboard' }}
+                &larr; {{ auth()->user()->can('view students') ? 'Back to Student List' : 'Back to Dashboard' }}
             </a>
         </div>
 
@@ -164,13 +164,17 @@
 
                     <!-- Status (Only show when Editing) -->
                     @if(isset($student))
-                    <div class="md:col-span-2">
-                        <label class="block text-xs font-medium text-gray-500 mb-1.5">Current Status</label>
-                        <select name="status" class="w-full bg-gray-100 dark:bg-gray-800 border-transparent rounded-md text-sm px-3 py-2.5 font-bold">
-                            <option value="Active" {{ $student->status == 'Active' ? 'selected' : '' }}>Active</option>
-                            <option value="Pass out" {{ $student->status == 'Pass out' ? 'selected' : '' }}>Pass out</option>
-                            <option value="Struck off" {{ $student->status == 'Struck off' ? 'selected' : '' }}>Struck off</option>
+                    <div class="md:col-span-2" x-data="{ status: @js(old('status', $student->status)) }">
+                        <label for="student-status" class="block text-xs font-medium text-gray-500 mb-1.5">Current Status</label>
+                        <select id="student-status" name="status" x-model="status" class="w-full bg-gray-100 dark:bg-gray-800 border-transparent rounded-md text-sm px-3 py-2.5 font-bold">
+                            @foreach(['Active', 'Pass out', 'Struck off'] as $status)
+                                <option value="{{ $status }}" @selected(old('status', $student->status) === $status)>{{ $status }}</option>
+                            @endforeach
                         </select>
+                        <label x-show="status === 'Struck off'" class="mt-3 block text-sm">
+                            Struck Off Reason (Optional)
+                            <textarea name="struck_off_reason" :disabled="status !== 'Struck off'" maxlength="1000" rows="3" class="mt-1 block w-full">{{ old('struck_off_reason', $student->struck_off_reason) }}</textarea>
+                        </label>
                     </div>
                     @endif
                 </div>
@@ -184,6 +188,16 @@
                 </div>
 
             </form>
+            @isset($student)
+                @can('delete students')
+                    <form method="POST" action="{{ route('students.forceDestroy', $student) }}" class="mt-6 border-t border-red-900/40 pt-5"
+                        onsubmit="return confirm('Permanently delete this student and their attendance, marks, and leave records? This cannot be undone.');">
+                        @csrf
+                        @method('DELETE')
+                        <button type="submit" class="portal-action portal-action-danger px-4 py-2 text-sm">Permanently Delete Student</button>
+                    </form>
+                @endcan
+            @endisset
         </div>
     </div>
 

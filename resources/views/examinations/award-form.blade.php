@@ -1,5 +1,8 @@
-<x-app-layout title="Add Award List">
-    <x-slot name="header"><h1 class="portal-heading">Add Award List</h1></x-slot>
+@php
+    $title = $paper && ! $preview ? 'Edit Award List' : 'Add Award List';
+@endphp
+<x-app-layout :title="$title">
+    <x-slot name="header"><h1 class="portal-heading">{{ $title }}</h1></x-slot>
     <x-assignment-feedback />
     @php
         $period = $exam ? \Carbon\CarbonImmutable::parse($exam->exam_date) : null;
@@ -58,46 +61,42 @@
                     <a href="{{ route('examinations.print', ['exam' => $exam->id, $exam->published_at ? 'pdf' : 'review' => 1]) }}" class="portal-action px-4 py-2">Open Proofread Sheet</a>
                 @endunless
             </div>
-            @if($exam->published_at)
-                <p class="text-sm">This test has been processed. Open the Proofread Sheet for saved marks or preview the blank sheet to print another copy.</p>
-            @else
-                <p class="text-sm">Enter -1 for an absent student. Check Exclude to leave a student out of this award list.</p>
-                <form method="POST" action="{{ $preview ? route('examinations.awards.store') : route('examinations.marks.update', [$exam->id, $paper->id]) }}"
-                    x-data="awardMarks" @formdata="pack($event)">
-                    @csrf
-                    @if($preview)
-                        @foreach($preview as $field => $value)
-                            <input type="hidden" name="{{ $field }}" value="{{ $value }}">
-                        @endforeach
-                    @else
-                        @method('PUT')
-                    @endif
-                    <input type="hidden" name="award_form" value="1">
-                    <div class="overflow-x-auto">
-                        <table class="exam-table">
-                            <thead><tr><th>Exclude</th><th>Picture</th><th>Std. ID</th><th>Name</th><th>Father name</th><th>Obtained marks</th></tr></thead>
-                            <tbody>
-                                @forelse($paper->students as $student)
-                                    @php($mark = $paper->marks->get($student->id))
-                                    <tr>
-                                        <td><input type="checkbox" name="excluded[{{ $student->id }}]" value="1" aria-label="Exclude {{ $student->name }}"
-                                            @checked(old('award_form') ? old('excluded.'.$student->id) : $mark?->excluded)></td>
-                                        <td>@if($student->photo)<img class="h-9 w-9 rounded object-cover" src="{{ route('photos.students', $student->id) }}" alt="" loading="lazy">@endif</td>
-                                        <td>{{ $student->roll_number }}</td><td>{{ $student->name }}</td><td>{{ $student->father_name }}</td>
-                                        <td><input name="marks[{{ $student->id }}]" type="number" min="-1" max="{{ $paper->max_marks }}" step=".01" class="w-24"
-                                            aria-label="Marks for {{ $student->name }}" value="{{ old('marks.'.$student->id, $mark?->absent ? -1 : $mark?->marks) }}"></td>
-                                    </tr>
-                                @empty
-                                    <tr><td colspan="6">No active students in this section take this subject.</td></tr>
-                                @endforelse
-                            </tbody>
-                        </table>
-                    </div>
-                    @if($paper->students->isNotEmpty())
-                        <button class="portal-action portal-action-primary mt-4 px-4 py-2 print:hidden">{{ $preview ? 'Save Award List' : 'Save marks' }}</button>
-                    @endif
-                </form>
-            @endif
+            <p class="text-sm">Enter -1 for an absent student. Check Exclude to leave a student out of this award list.</p>
+            <form method="POST" action="{{ $preview ? route('examinations.awards.store') : route('examinations.awards.update', [$exam->id, $paper->id]) }}"
+                x-data="awardMarks" @formdata="pack($event)">
+                @csrf
+                @if($preview)
+                    @foreach($preview as $field => $value)
+                        <input type="hidden" name="{{ $field }}" value="{{ $value }}">
+                    @endforeach
+                @else
+                    @method('PUT')
+                @endif
+                <input type="hidden" name="award_form" value="1">
+                <div class="overflow-x-auto">
+                    <table class="exam-table">
+                        <thead><tr><th>Exclude</th><th>Picture</th><th>Std. ID</th><th>Name</th><th>Father name</th><th>Obtained marks</th></tr></thead>
+                        <tbody>
+                            @forelse($paper->students as $student)
+                                @php($mark = $paper->marks->get($student->id))
+                                <tr>
+                                    <td><input type="checkbox" name="excluded[{{ $student->id }}]" value="1" aria-label="Exclude {{ $student->name }}"
+                                        @checked(old('award_form') ? old('excluded.'.$student->id) : $mark?->excluded)></td>
+                                    <td>@if($student->photo)<img class="h-9 w-9 rounded object-cover" src="{{ route('photos.students', $student->id) }}" alt="" loading="lazy">@endif</td>
+                                    <td>{{ $student->roll_number }}</td><td>{{ $student->name }}</td><td>{{ $student->father_name }}</td>
+                                    <td><input name="marks[{{ $student->id }}]" type="number" min="-1" max="{{ $paper->max_marks }}" step=".01" class="w-24"
+                                        aria-label="Marks for {{ $student->name }}" value="{{ old('marks.'.$student->id, $mark?->absent ? -1 : $mark?->marks) }}"></td>
+                                </tr>
+                            @empty
+                                <tr><td colspan="6">No active students in this section take this subject.</td></tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+                @if($paper->students->isNotEmpty())
+                    <button class="portal-action portal-action-primary mt-4 px-4 py-2 print:hidden">{{ $preview ? 'Save Award List' : 'Save marks' }}</button>
+                @endif
+            </form>
         </section>
     @endif
 </x-app-layout>

@@ -70,6 +70,9 @@ class AdmissionController extends Controller
         $inquiryId = $data['inquiry_id'] ?? null;
         unset($data['inquiry_id'], $data['photo']);
         $data['academy_id'] = $academyId;
+        if (($data['status'] ?? null) !== 'Struck off') {
+            unset($data['struck_off_reason']);
+        }
         $data['admission_date'] ??= today()->toDateString();
         $data['attendance_start_date'] ??= $data['admission_date'];
         foreach (['admission_fee', 'tuition_fee', 'fee_adjustment', 'net_charges'] as $fee) {

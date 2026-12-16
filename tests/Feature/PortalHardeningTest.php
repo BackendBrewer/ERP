@@ -52,11 +52,110 @@ class PortalHardeningTest extends TestCase
             ->assertHeader('Cache-Control', 'no-store, private');
         $this->post(route('students.bulkActions'), ['action' => 'struck_off', 'student_ids' => [$student->id]])->assertForbidden();
         $this->patch(route('students.update', $student), ['name' => 'Updated'])->assertForbidden();
-        $this->getJson(route('students.liveSearch'))->assertExactJson([]);
+        $this->delete(route('students.forceDestroy', $student))->assertForbidden();
+        $this->getJson(route('students.liveSearch'))->assertJsonCount(1)->assertJsonPath('0.id', $student->id);
 
         $other = User::factory()->create(['academy_id' => Academy::create(['name' => 'South Academy'])->id]);
         $other->givePermissionTo(Permission::findOrCreate('view students'));
         $this->flushSession()->actingAs($other)->get(route('photos.students', $student))->assertNotFound();
+        $this->getJson(route('students.liveSearch'))->assertExactJson([]);
+    }
+
+    public function test_student_status_lists_are_separate_from_the_active_live_search_roster(): void
+    {
+        $this->withoutVite();
+        Storage::fake('local');
+        Storage::fake('public');
+        $academy = Academy::create(['name' => 'North Academy', 'address' => 'North Road', 'contact' => '555-0100',
+            'logo' => UploadedFile::fake()->image('logo.png')->store('academy_logos', 'public')]);
+        $class = AcademicClass::create(['academy_id' => $academy->id, 'name' => '9th']);
+        $group = SubjectGroup::create(['academy_id' => $academy->id, 'academic_class_id' => $class->id, 'name' => 'Science']);
+        $principal = User::factory()->create(['academy_id' => $academy->id]);
+        $principal->assignRole(Role::findOrCreate('Principal'));
+        Student::insert(array_map(fn ($roll) => $this->student($academy, $class, $group, $roll), range(1, 31)));
+        $active = Student::create([...$this->student($academy, $class, $group, 32), 'name' => 'Ali Enrolled',
+            'father_name' => 'Zubair Parent', 'legacy_roll_number' => 'OLD32', 'mobile' => '03003200', 'cnic_bform' => '12345-7654321-0']);
+        $passOut = Student::create([...$this->student($academy, $class, $group, 33), 'name' => 'Amina Graduate', 'status' => 'Pass out']);
+        $struckOff = Student::create([...$this->student($academy, $class, $group, 34), 'name' => 'Bilal Withdrawn', 'status' => 'Struck off',
+            'photo' => UploadedFile::fake()->image('student.png')->store('student_photos', 'local')]);
+
+        $this->actingAs($principal)->get(route('admission.create'))->assertOk()
+            ->assertSee(route('students.passOut'))->assertSee(route('students.struckOff'))
+            ->assertDontSee('href="'.route('students.passOut').'" class="portal-action', false)
+            ->assertDontSee('href="'.route('students.struckOff').'" class="portal-action', false);
+        $this->get(route('students.passOut'))->assertOk()->assertSee('Pass Out Students')
+            ->assertSee($passOut->name)->assertDontSee($struckOff->name);
+        $this->get(route('students.struckOff', ['status' => 'Active']))->assertOk()->assertSee('Struck Off Students')
+            ->assertSee($struckOff->name)->assertDontSee($passOut->name);
+        $this->get(route('students.find'))->assertOk()->assertSee('Load more students')->assertSee($active->name)
+            ->assertDontSee($passOut->name)->assertDontSee($struckOff->name)->assertDontSee($active->cnic_bform);
+        $this->getJson(route('students.liveSearch'))->assertOk()->assertJsonCount(30)
+            ->assertHeader('X-Next-Page', '2')->assertJsonPath('0.id', $active->id);
+        $this->getJson(route('students.liveSearch', ['page' => 2]))->assertOk()->assertJsonCount(2)
+            ->assertHeader('X-Next-Page', '');
+        $this->getJson(route('students.liveSearch', ['query' => 'a']))->assertOk()->assertJsonPath('0.id', $active->id);
+        foreach (['amina', 'bilal'] as $term) {
+            $this->getJson(route('students.liveSearch', ['query' => $term]))->assertExactJson([]);
+        }
+        foreach (['zubair', 'OLD32', '030032', $active->cnic_bform] as $term) {
+            $this->getJson(route('students.liveSearch', ['query' => $term]))->assertOk()->assertJsonCount(1)->assertJsonPath('0.id', $active->id);
+        }
+
+        $this->patch(route('students.update', $struckOff), ['struck_off_reason' => 'Transfer requested by family.'])
+            ->assertRedirect(route('students.struckOff'));
+        $this->get(route('students.struckOff'))->assertOk()->assertSee('Transfer requested by family.');
+        $this->get(route('students.struckOff.print'))->assertOk()->assertSee('Transfer requested by family.')
+            ->assertSee(route('photos.students', $struckOff))->assertSee('North Road')->assertSee('555-0100')->assertDontSee($passOut->name);
+        $this->post(route('students.struckOff.print', ['pdf' => 1]), ['ids' => "{$struckOff->id},{$passOut->id}"])
+            ->assertOk()->assertHeader('Content-Type', 'application/pdf')->assertHeader('Content-Disposition', 'inline; filename="struck-off-students.pdf"');
+        $this->get(route('students.passOut.print'))->assertOk()->assertSee($passOut->name)->assertDontSee('Transfer requested by family.');
+        $this->post(route('students.bulkActions'), ['action' => 'struck_off', 'student_ids' => [$active->id], 'struck_off_reason' => ''])
+            ->assertSessionHasNoErrors();
+        $this->assertSame('Struck off', $active->fresh()->status);
+        $this->assertNull($active->fresh()->struck_off_reason);
+        $this->post(route('students.updateStatus', $struckOff), ['status' => 'Active'])->assertSessionHasNoErrors();
+        $this->assertNull($struckOff->fresh()->struck_off_reason);
+    }
+
+    public function test_permanent_student_deletion_removes_only_the_selected_students_records(): void
+    {
+        $this->withoutVite();
+        Storage::fake('local');
+        Storage::fake('public');
+        $academy = Academy::create(['name' => 'North Academy']);
+        $class = AcademicClass::create(['academy_id' => $academy->id, 'name' => '9th']);
+        $section = $class->sections()->create(['name' => 'A']);
+        $group = SubjectGroup::create(['academy_id' => $academy->id, 'academic_class_id' => $class->id, 'name' => 'Science']);
+        $subject = \App\Models\Subject::create(['academy_id' => $academy->id, 'name' => 'English']);
+        $principal = User::factory()->create(['academy_id' => $academy->id]);
+        $principal->assignRole(Role::findOrCreate('Principal'));
+        $other = User::factory()->create(['academy_id' => Academy::create(['name' => 'South Academy'])->id]);
+        $other->assignRole(Role::findOrCreate('Principal'));
+        $photo = UploadedFile::fake()->image('student.png')->store('student_photos', 'local');
+        $student = Student::create([...$this->student($academy, $class, $group, 41), 'section_id' => $section->id,
+            'status' => 'Struck off', 'photo' => $photo]);
+        $classmate = Student::create([...$this->student($academy, $class, $group, 42), 'section_id' => $section->id]);
+        $exam = DB::table('examinations')->insertGetId(['section_id' => $section->id, 'name' => 'T1', 'exam_date' => today(), 'published_at' => now()]);
+        $paper = DB::table('examination_papers')->insertGetId(['examination_id' => $exam, 'subject_id' => $subject->id, 'max_marks' => 25]);
+        foreach ([$student, $classmate] as $record) {
+            DB::table('examination_marks')->insert(['examination_paper_id' => $paper, 'student_id' => $record->id, 'marks' => 20]);
+        }
+        Attendance::create(['academy_id' => $academy->id, 'academic_class_id' => $class->id, 'section_id' => $section->id,
+            'student_id' => $student->id, 'date' => today(), 'status' => 'Present']);
+        \App\Models\Leave::create(['academy_id' => $academy->id, 'leaveable_type' => Student::class, 'leaveable_id' => $student->id,
+            'start_date' => today(), 'end_date' => today(), 'type' => 'Casual']);
+
+        $delete = route('students.forceDestroy', $student);
+        $this->actingAs($other)->delete($delete)->assertNotFound();
+        $this->flushSession()->actingAs($principal)->get(route('students.edit', $student))->assertOk()
+            ->assertSee($delete)->assertSee('Permanently Delete Student');
+        $this->delete($delete)->assertRedirect(route('students.struckOff'))->assertSessionHas('success', 'Student permanently deleted.');
+        $this->assertDatabaseMissing('students', ['id' => $student->id]);
+        $this->assertDatabaseMissing('attendances', ['student_id' => $student->id]);
+        $this->assertDatabaseMissing('leaves', ['leaveable_type' => Student::class, 'leaveable_id' => $student->id]);
+        $this->assertDatabaseMissing('examination_marks', ['student_id' => $student->id]);
+        $this->assertDatabaseHas('examination_marks', ['student_id' => $classmate->id, 'examination_paper_id' => $paper]);
+        Storage::disk('local')->assertMissing($photo);
     }
 
     public function test_existing_photo_files_move_out_of_public_storage(): void

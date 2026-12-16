@@ -29,6 +29,8 @@ class PortalNavigation
             'view students' => [
                 ['students.find', 'Find Student', 'search', 'students.find'],
                 ['students.index', 'Students Directory', 'students', ['students.index', 'students.show', 'students.edit', 'students.create']],
+                ['students.passOut', 'Pass Out Students', 'students', 'students.passOut'],
+                ['students.struckOff', 'Struck Off Students', 'students', 'students.struckOff'],
             ],
         ];
 

@@ -1,4 +1,4 @@
-@props(['title', 'academy', 'printable' => true, 'portrait' => false, 'showHeader' => true, 'pdf' => false, 'pdfBrand' => null])
+@props(['title', 'academy', 'printable' => true, 'portrait' => false, 'showHeader' => true, 'pdf' => false, 'pdfBrand' => null, 'preferLogo' => false])
 <!doctype html>
 <html lang="en">
 <head>
@@ -16,7 +16,7 @@
         .report-header { text-align: center; border-bottom: 2px solid #264d46; padding-bottom: 14px; margin-bottom: 18px; }
         .report-academy { margin: 0 auto 3mm; }
         .report-academy td { border: 0; padding: 0 1.5mm; vertical-align: middle; }
-        .report-academy-logo { width: 16mm; height: 16mm; flex: none; object-fit: contain; }
+        .report-academy-logo { width: 16mm; height: 16mm; flex: none; object-fit: {{ $preferLogo ? 'cover' : 'contain' }}; }
         @unless($pdf)
             .report-academy-logo { padding: .6mm; border: 1px solid #a4b5b2; border-radius: 50%; background: #fff; }
         @endunless
@@ -66,7 +66,7 @@
         @endunless
         @if($showHeader)
         <header class="report-header">
-            <x-report-academy-brand :academy="$academy" :pdf="$pdf" :pdf-brand="$pdfBrand" />
+            <x-report-academy-brand :academy="$academy" :pdf="$pdf" :pdf-brand="$pdfBrand" :prefer-logo="$preferLogo" />
             <h1>{{ $title }}</h1>
             {{ $details ?? '' }}
         </header>

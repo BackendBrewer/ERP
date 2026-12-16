@@ -3,7 +3,7 @@
         
         <div class="portal-toolbar mb-6">
             <h1 class="portal-heading">Student Profile</h1>
-            <a href="{{ route('students.index') }}" class="text-sm text-gray-600 dark:text-gray-400 hover:underline">&larr; Back to Directory</a>
+            <a href="{{ route($listRoute) }}" class="text-sm text-gray-600 dark:text-gray-400 hover:underline">&larr; Back to Student List</a>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -28,6 +28,9 @@
                             {{ $student->status == 'Active' ? 'bg-green-100 text-green-700' : ($student->status == 'Pass out' ? 'bg-blue-100 text-blue-700' : 'bg-red-100 text-red-700') }}">
                             {{ $student->status }}
                         </span>
+                        @if($student->status === 'Struck off' && filled($student->struck_off_reason))
+                            <p class="mt-2 whitespace-pre-line text-sm"><strong>Struck Off Reason</strong><br>{{ $student->struck_off_reason }}</p>
+                        @endif
                     </div>
 
                     <div class="mt-6 border-t border-gray-100 dark:border-gray-800 pt-4 text-left">

@@ -7,14 +7,13 @@ use Tests\TestCase;
 
 class ExampleTest extends TestCase
 {
-    /**
-     * A basic test example.
-     */
-    public function test_the_application_returns_a_successful_response(): void
+    public function test_welcome_page_presents_the_erp_without_campus_photos(): void
     {
-        $response = $this->get('/');
-
-        $response->assertStatus(200);
+        $this->withoutVite();
+        $this->get('/')->assertOk()
+            ->assertSeeText('ERP software for academies')->assertSeeText('ERP Modules')->assertSeeText('Team Access')
+            ->assertSee(route('login'))->assertSee('portal-entry-photo-free')
+            ->assertDontSeeText('Campus Gallery')->assertDontSee('<img', false)->assertDontSeeText('Ghazi Chowk');
     }
 
     public function test_errors_have_a_portal_page_and_keep_json_responses(): void

@@ -437,8 +437,16 @@ class DashboardTest extends TestCase
             'marks' => [$absent->id => null]])->assertSessionHasNoErrors();
         $this->post(route('examinations.awards.store'), [...$award, 'month' => 11,
             'marks' => [$student->id => 45]])->assertSessionHasNoErrors();
-        $this->get(route('examinations.index', [...$period, 'section_id' => $section->id]))
-            ->assertOk()->assertSee('Mathematics')->assertViewHas('lists', fn ($lists) => $lists->total() === 1);
+        $manageUrl = route('examinations.index', [...$period, 'section_id' => $section->id]);
+        $draftLists = $this->get($manageUrl)->assertOk()->assertSee('Mathematics')
+            ->assertViewHas('lists', fn ($lists) => $lists->total() === 1)
+            ->assertSeeText('Edit')->assertSeeText('Delete')
+            ->assertDontSeeText('Blank Sheet')->assertDontSeeText('Proofread Sheet');
+        $draft = $draftLists->viewData('lists')->first();
+        $this->assertSame($principal->name, $draft->author);
+        $editUrl = route('examinations.awards.create', ['exam' => $draft->examination_id, 'paper' => $draft->id]);
+        $draftLists->assertSee($editUrl)->assertSee(route('examinations.awards.destroy', [$draft->examination_id, $draft->id]));
+        $this->get($editUrl)->assertOk()->assertSeeText('Edit Award List')->assertSeeText('Save marks');
 
         $process = route('examinations.process.store');
         $batch = [...$period, 'class_id' => $class->id];
@@ -452,6 +460,26 @@ class DashboardTest extends TestCase
         $this->post($process, $batch)->assertSessionHas('success', '2 award list(s) processed.');
         $this->post($process, $batch)->assertSessionHas('success', 'All matching award lists were already processed.');
         $this->assertSame(2, DB::table('examinations')->whereNotNull('published_at')->count());
+        $this->get($manageUrl)->assertOk()->assertSeeText('Processed')->assertSee($editUrl)->assertSeeText('Delete');
+        $awardUpdate = route('examinations.awards.update', [$draft->examination_id, $draft->id]);
+        $this->get($editUrl)->assertOk()->assertSee($awardUpdate)->assertSeeText('Save marks');
+        $this->from($editUrl)->put($awardUpdate, ['marks' => [$student->id => null]])->assertSessionHasErrors('marks');
+        $this->put($awardUpdate, ['marks' => [$absent->id => '45']])->assertForbidden();
+        $editor = User::factory()->create(['academy_id' => $academy->id]);
+        $editor->assignRole(Role::findOrCreate('Principal'));
+        $this->actingAs($editor)->put($awardUpdate, ['marks' => [$student->id => '45']])->assertRedirect($editUrl);
+        $this->get(route('examinations.cards', [...$period, 'section_id' => $section->id]))->assertOk()->assertSee('90.00%');
+        $this->assertDatabaseHas('examination_papers', ['id' => $draft->id, 'added_by' => $principal->id]);
+        $this->put($awardUpdate, ['marks' => [$student->id => '40']])->assertSessionHasNoErrors();
+
+        DB::table('examination_papers')->where('id', $paper->id)->update(['added_by' => null]);
+        $legacyUrl = route('examinations.index', [...$period, 'section_id' => $otherSection->id]);
+        $this->get($legacyUrl)->assertOk()->assertSeeText('Unknown');
+        $this->put(route('examinations.awards.update', [$paper->examination_id, $paper->id]), ['marks' => [$absent->id => '-1']])
+            ->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('examination_papers', ['id' => $paper->id, 'added_by' => $editor->id]);
+        $this->get($legacyUrl)->assertOk()->assertSeeText($editor->name)->assertDontSeeText('Unknown');
+        $this->actingAs($principal);
         $this->followingRedirects()->get(route('examinations.awards.create', [...$award, 'preview' => 1, 'blank' => 1, 'max_marks' => null]))
             ->assertOk()->assertSee('Award List + Attendance Sheet')->assertSee($student->name)
             ->assertDontSee('<td>40</td></tr>', false);
@@ -477,9 +505,52 @@ class DashboardTest extends TestCase
         [$message] = Http::recorded()->sole();
         $this->assertSame($student->mobile, $message['to']);
         $link = str($message['message'])->afterLast(' ')->toString();
+        $this->delete(route('examinations.awards.destroy', [$paper->examination_id, $paper->id]))
+            ->assertRedirect(route('examinations.index'))->assertSessionHas('success', 'Award list deleted.');
+        $this->assertDatabaseMissing('examination_papers', ['id' => $paper->id]);
+        $this->assertDatabaseMissing('examination_marks', ['examination_paper_id' => $paper->id]);
+        $this->assertDatabaseMissing('examinations', ['id' => $paper->examination_id]);
         auth()->logout();
         $this->get($link)->assertOk()->assertSee($student->name)->assertDontSee($excluded->name);
         $this->get($link.'x')->assertForbidden();
+    }
+
+    public function test_new_subject_award_list_can_use_a_processed_test_name(): void
+    {
+        $this->withoutVite();
+        $academy = Academy::create(['name' => 'North Academy']);
+        [$class, $section, $group] = $this->classroom($academy, '9th');
+        $english = Subject::create(['academy_id' => $academy->id, 'name' => 'English']);
+        $computer = Subject::create(['academy_id' => $academy->id, 'name' => 'Computer']);
+        $group->subjects()->attach([$english->id, $computer->id]);
+        $student = $this->student($academy, $class, $section, $group, '301');
+        $principal = User::factory()->create(['academy_id' => $academy->id]);
+        $principal->assignRole(Role::findOrCreate('Principal'));
+        $this->actingAs($principal);
+
+        $period = ['month' => 10, 'year' => 2026];
+        $award = [...$period, 'section_id' => $section->id, 'name' => 'T1', 'max_marks' => 25,
+            'marks' => [$student->id => '20']];
+        $store = route('examinations.awards.store');
+        $process = route('examinations.process.store');
+        $batch = [...$period, 'class_id' => $class->id];
+        $cards = route('examinations.cards', [...$period, 'section_id' => $section->id]);
+
+        $this->post($store, [...$award, 'subject_id' => $english->id])->assertSessionHasNoErrors();
+        $this->post($process, $batch)->assertSessionHas('success', '1 award list(s) processed.');
+        $published = DB::table('examinations')->sole();
+
+        $this->post($store, [...$award, 'subject_id' => $computer->id])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('examinations', ['id' => $published->id, 'published_at' => $published->published_at]);
+        $this->get($cards)->assertOk()->assertViewHas('results', fn ($results) =>
+            $results[$student->id]['entries']->pluck('subject_name')->all() === ['English']);
+        $this->post($store, [...$award, 'subject_id' => $english->id])->assertSessionHasErrors('subject_id');
+        $this->post($store, [...$award, 'subject_id' => $computer->id])->assertSessionHasErrors('subject_id');
+        $this->assertDatabaseCount('examination_papers', 2);
+
+        $this->post($process, $batch)->assertSessionHas('success', '1 award list(s) processed.');
+        $this->get($cards)->assertOk()->assertViewHas('results', fn ($results) =>
+            $results[$student->id]['entries']->pluck('subject_name')->sort()->values()->all() === ['Computer', 'English']);
     }
 
     public function test_print_previews_render_a_thousand_students_without_truncating_the_selection(): void
@@ -547,6 +618,77 @@ class DashboardTest extends TestCase
         $this->get(route('inquiries.index'))->assertOk()->assertSee('Preview Selected for Print');
         $this->post(route('inquiries.print'), ['ids' => "{$inquiry->id},{$foreign->id}"])
             ->assertOk()->assertSee('Print Preview')->assertSee('Local inquiry')->assertDontSee('Foreign inquiry');
+    }
+
+    public function test_result_cards_include_session_history_and_generate_a_large_pdf_batch(): void
+    {
+        $this->withoutVite();
+        Storage::fake('local');
+        Storage::fake('public');
+        $logo = UploadedFile::fake()->image('logo.png')->store('academy_logos', 'public');
+        $academy = Academy::create(['name' => 'North Academy', 'address' => 'Main Road', 'logo' => $logo]);
+        [$class, $section, $group] = $this->classroom($academy, '9th');
+        $principal = User::factory()->create(['academy_id' => $academy->id]);
+        $principal->assignRole(Role::findOrCreate('Principal'));
+        $this->actingAs($principal);
+
+        $subjects = collect(['Chemistry', 'Computer', 'English', 'Ethics', 'Mathematics', 'Physics', 'Quran', 'Urdu'])
+            ->map(fn ($name) => Subject::create(['academy_id' => $academy->id, 'name' => $name]));
+        $group->subjects()->attach($subjects->pluck('id')->all());
+        for ($i = 1; $i <= 120; $i++) {
+            $student = $this->student($academy, $class, $section, $group, (string) (190000 + $i));
+            $photo = imagecreatetruecolor(160, 220);
+            imagefill($photo, 0, 0, imagecolorallocate($photo, $i, 100, 130));
+            ob_start();
+            imagejpeg($photo);
+            $path = "student_photos/photo{$i}.jpg";
+            Storage::disk('local')->put($path, ob_get_clean());
+            $student->update(['name' => "Batch Student $i", 'photo' => $path]);
+        }
+        $ids = Student::where('academy_id', $academy->id)->orderBy('id')->pluck('id');
+        foreach (range(4, 11) as $month) {
+            foreach ($month === 11 ? ['T1', 'T2', 'T3'] : ['T1'] as $test) {
+                $exam = DB::table('examinations')->insertGetId([
+                    'name' => $test, 'section_id' => $section->id,
+                    'exam_date' => sprintf('2026-%02d-01', $month), 'published_at' => now(),
+                ]);
+                foreach ($subjects as $subject) {
+                    $paper = DB::table('examination_papers')->insertGetId([
+                        'examination_id' => $exam, 'subject_id' => $subject->id, 'max_marks' => 25,
+                    ]);
+                    DB::table('examination_marks')->insert($ids->map(fn ($id) => [
+                        'examination_paper_id' => $paper, 'student_id' => $id, 'marks' => 20,
+                    ])->all());
+                }
+            }
+        }
+        foreach (['2026-11-02' => 'Present', '2026-11-03' => 'Late', '2026-11-04' => 'Absent'] as $date => $status) {
+            DB::table('attendances')->insert([
+                'academy_id' => $academy->id, 'academic_class_id' => $class->id, 'section_id' => $section->id,
+                'student_id' => $ids->first(), 'date' => $date, 'status' => $status,
+            ]);
+        }
+
+        $filters = ['section_id' => $section->id, 'month' => 11, 'year' => 2026];
+        $preview = $this->post(route('examinations.cards.print'), [...$filters, 'students' => [$ids->first()], 'tests' => 'T2'])
+            ->assertOk()->assertSeeText('Batch Student 1')->assertDontSeeText('Batch Student 2')
+            ->assertSeeText('25 / 20 / 80% / B+')->assertSeeText('75 / 60 / B+')
+            ->assertSeeText('Apr-26')->assertSeeText('Nov-26')->assertSeeText('Remarks')
+            ->assertSee('<dt>Active days</dt><dd>3</dd>', false)->assertSee('<dt>Attendance</dt><dd>2</dd>', false)
+            ->assertSee('data:image/jpeg;base64,');
+        preg_match('~data:image/jpeg;base64,([A-Za-z0-9+/=]+)~', $preview->getContent(), $matches);
+        $portrait = imagecreatefromstring(base64_decode($matches[1]));
+        $this->assertGreaterThan(245, imagecolorsforindex($portrait, imagecolorat($portrait, 0, 0))['red']);
+        $this->assertLessThan(40, imagecolorsforindex($portrait, imagecolorat($portrait, 50, 50))['red']);
+
+        DB::enableQueryLog();
+        $pdf = $this->post(route('examinations.cards.print', ['pdf' => 1]), [...$filters, 'print_all' => 1])
+            ->assertOk()->assertHeader('Content-Type', 'application/pdf')
+            ->assertHeader('Content-Disposition', 'inline; filename="result-cards.pdf"')->getContent();
+        $this->assertLessThan(20, count(DB::getQueryLog()));
+        DB::disableQueryLog();
+        $this->assertStringStartsWith('%PDF-', $pdf);
+        $this->assertSame(120, preg_match_all('~/Type /Page\b~', $pdf));
     }
 
     private function classroom(Academy $academy, string $name): array

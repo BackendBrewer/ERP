@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Principal;
 
 use App\Http\Controllers\Controller;
+use App\Models\Leave;
 use App\Models\Student;
 use App\Models\AcademicClass;
 use App\Support\PrintSelection;
@@ -11,6 +12,7 @@ use App\Support\StudentDetails;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
@@ -19,11 +21,20 @@ use Throwable;
 
 class StudentController extends Controller
 {
+    private const INACTIVE_LISTS = [
+        'Pass out' => ['students.passOut', 'Pass Out Students'],
+        'Struck off' => ['students.struckOff', 'Struck Off Students'],
+    ];
 
-    public function find()
+    public function find(Request $request)
     {
-        // Sirf khali search page return karega
-        return view('students.find');
+        $academyId = $request->user()->academy_id;
+        $roster = Student::withPlacementDetails($academyId)->where('academy_id', $academyId)->where('status', 'Active')
+            ->orderBy('name')->orderBy('id')
+            ->get(['id', 'name', 'roll_number', 'legacy_roll_number', 'father_name', 'mobile', 'photo', 'academic_class_id', 'section_id'])
+            ->map(fn (Student $student) => $this->searchResult($student));
+
+        return view('students.find', compact('roster'));
     }
     // ==========================================
     // 1. STUDENT DIRECTORY (INDEX)
@@ -36,13 +47,17 @@ class StudentController extends Controller
         $query = Student::withPlacementDetails($academyId)
                         ->where('academy_id', $academyId);
 
-        $students = $this->directoryFilters($query, $request)->latest()->orderByDesc('id')
-            ->paginate(20, ['id', 'name', 'roll_number', 'mobile', 'academic_class_id', 'section_id', 'status'])->withQueryString();
+        $students = $this->directoryFilters($query, $request, $request->route('status'), 'Active')->latest()->orderByDesc('id')
+            ->paginate(20, ['id', 'name', 'roll_number', 'mobile', 'academic_class_id', 'section_id', 'status', 'struck_off_reason'])->withQueryString();
+        $status = $request->route('status') ?? $request->query('status') ?? 'Active';
+        [$listRoute, $title] = self::INACTIVE_LISTS[$status] ?? ['students.index', 'Students Directory'];
+        $printRoute = $status === 'Active' ? 'students.print' : $listRoute.'.print';
+        $selectedPrintRoute = $status === 'Active' ? 'students.print.selected' : $printRoute;
 
-        return view('students.index', compact('students', 'classes'));
+        return view('students.index', compact('students', 'classes', 'status', 'title', 'listRoute', 'printRoute', 'selectedPrintRoute'));
     }
 
-    private function directoryFilters(Builder $query, Request $request): Builder
+    private function directoryFilters(Builder $query, Request $request, ?string $fixedStatus = null, ?string $defaultStatus = null): Builder
     {
         $data = $request->validate([
             'class_id' => ['nullable', 'integer', 'min:1'],
@@ -52,8 +67,9 @@ class StudentController extends Controller
         if (isset($data['class_id'])) {
             $query->where('academic_class_id', $data['class_id']);
         }
-        if (isset($data['status'])) {
-            $query->where('status', $data['status']);
+        $status = $fixedStatus ?? $data['status'] ?? $defaultStatus;
+        if ($status !== null) {
+            $query->where('status', $status);
         }
         if (isset($data['search'])) {
             $search = $data['search'];
@@ -74,32 +90,34 @@ class StudentController extends Controller
     // ==========================================
     public function liveSearch(Request $request)
     {
-        $data = $request->validate(['query' => ['nullable', 'string', 'max:100']]);
-        $search = $data['query'] ?? '';
-        if (mb_strlen($search) < 2) {
-            return response()->json([]);
-        }
-        $academyId = Auth::user()->academy_id;
+        $data = $request->validate([
+            'query' => ['nullable', 'string', 'max:100'],
+            'page' => ['sometimes', 'integer', 'min:1'],
+        ]);
+        $search = trim($data['query'] ?? '');
+        $academyId = $request->user()->academy_id;
 
         $students = Student::withPlacementDetails($academyId)
-            ->where('academy_id', $academyId)
-            ->where(function($q) use ($search) {
-                $q->where('rfid_card_number', $search) // Exact match for Barcode/RFID scanner
-                  ->orWhere('roll_number', 'like', "%{$search}%")
-                  ->orWhere('legacy_roll_number', $search)
-                  ->orWhere('name', 'like', "%{$search}%")
-                  ->orWhere('cnic_bform', 'like', "%{$search}%");
+            ->where('academy_id', $academyId)->where('status', 'Active')
+            ->when($search !== '', function (Builder $query) use ($search) {
+                $contains = "%{$search}%";
+                $query->where(fn (Builder $matches) => $matches->whereLike('name', $contains)
+                    ->orWhereLike('father_name', $contains)->orWhereLike('roll_number', $contains)
+                    ->orWhereLike('legacy_roll_number', $contains)->orWhereLike('rfid_card_number', $contains)
+                    ->orWhereLike('cnic_bform', $contains)->orWhereLike('mobile', $contains))
+                    ->orderByRaw('CASE WHEN roll_number = ? OR legacy_roll_number = ? OR rfid_card_number = ? THEN 0 WHEN name LIKE ? THEN 1 ELSE 2 END',
+                        [$search, $search, $search, "{$search}%"]);
             })
-            ->orderByRaw('CASE WHEN roll_number = ? THEN 0 ELSE 1 END', [$search])
-            ->orderBy('name')->take(10)
-            ->get(['id', 'name', 'roll_number', 'father_name', 'photo', 'status', 'academic_class_id', 'section_id']);
+            ->orderBy('name')->orderBy('id')
+            ->simplePaginate(30, ['id', 'name', 'roll_number', 'father_name', 'photo', 'status', 'academic_class_id', 'section_id']);
 
-        return response()->json($students->map(function (Student $student) {
-            $data = $student->toArray();
-            $data['photo'] = $student->photo ? route('photos.students', $student->id, absolute: false) : null;
+        return response()->json($students->getCollection()->map(fn (Student $student) => $this->searchResult($student)))
+            ->header('X-Next-Page', $students->hasMorePages() ? (string) ($students->currentPage() + 1) : '');
+    }
 
-            return $data;
-        }));
+    private function searchResult(Student $student): array
+    {
+        return [...$student->toArray(), 'photo' => $student->photo ? route('photos.students', $student->id, absolute: false) : null];
     }
 
     // ==========================================
@@ -122,7 +140,9 @@ class StudentController extends Controller
                           ->where('academy_id', $academyId)
                           ->findOrFail($id);
                           
-        return view('students.show', compact('student'));
+        $listRoute = self::INACTIVE_LISTS[$student->status][0] ?? 'students.index';
+
+        return view('students.show', compact('student', 'listRoute'));
     }
 
     // ==========================================
@@ -138,8 +158,9 @@ class StudentController extends Controller
         // Classes load karein dropdowns ke liye
         $classes = AcademicClass::where('academy_id', $academyId)->get();
         
-        // Yahan change karna hai: 'students.edit' ki bajaye apna wahi admission wala view dein
-        return view('admission.create', compact('student', 'classes'));
+        $listRoute = self::INACTIVE_LISTS[$student->status][0] ?? 'students.index';
+
+        return view('admission.create', compact('student', 'classes', 'listRoute'));
     }
 
     public function update(Request $request, $id)
@@ -156,6 +177,9 @@ class StudentController extends Controller
         }
 
         $data = $request->validate($rules);
+        if (($data['status'] ?? $student->status) !== 'Struck off' && (array_key_exists('struck_off_reason', $data) || $student->struck_off_reason !== null)) {
+            $data['struck_off_reason'] = null;
+        }
         foreach (['admission_fee', 'tuition_fee', 'fee_adjustment', 'net_charges', 'admission_date', 'attendance_start_date', 'photo'] as $field) {
             if (($data[$field] ?? null) === null) {
                 unset($data[$field]);
@@ -183,7 +207,9 @@ class StudentController extends Controller
             Storage::disk('public')->delete($oldPhoto);
         }
 
-        return redirect()->route('students.index')->with('success', 'Student updated successfully!');
+        $list = self::INACTIVE_LISTS[$student->status][0] ?? 'students.index';
+
+        return redirect()->route($list)->with('success', 'Student updated successfully!');
     }
 
     // ==========================================
@@ -191,12 +217,14 @@ class StudentController extends Controller
     // ==========================================
     public function updateStatus(Request $request, $id)
     {
-        $request->validate(['status' => 'required|in:Active,Pass out,Struck off']);
-        
+        $data = $request->validate(['status' => 'required|in:Active,Pass out,Struck off', 'struck_off_reason' => 'nullable|string|max:1000']);
         $student = Student::where('academy_id', Auth::user()->academy_id)->findOrFail($id);
-        $student->update(['status' => $request->status]);
+        if ($data['status'] !== 'Struck off') {
+            $data['struck_off_reason'] = null;
+        }
+        $student->update($data);
 
-        return back()->with('success', "Student status updated to {$request->status}");
+        return back()->with('success', "Student status updated to {$data['status']}");
     }
 
     // ==========================================
@@ -210,6 +238,29 @@ class StudentController extends Controller
         return back()->with('success', 'Student moved to trash.');
     }
 
+    public function forceDestroy(Request $request, int $id)
+    {
+        $academyId = $request->user()->academy_id;
+        $student = DB::transaction(function () use ($academyId, $id) {
+            $student = Student::withTrashed()->where('academy_id', $academyId)->lockForUpdate()->findOrFail($id);
+            DB::table('examination_marks')->where('student_id', $id)->delete();
+            Leave::where('academy_id', $academyId)->whereMorphedTo('leaveable', $student)->delete();
+            $student->forceDelete();
+
+            return $student;
+        }, 3);
+        $photo = $student->photo;
+
+        if ($photo && preg_match('~\Astudent_photos/[a-zA-Z0-9]+\.(?:jpeg|jpg|png|webp|gif|bmp)\z~', $photo)) {
+            Storage::disk('local')->delete($photo);
+            Storage::disk('public')->delete($photo);
+        }
+
+        $list = self::INACTIVE_LISTS[$student->status][0] ?? 'students.index';
+
+        return redirect()->route($list)->with('success', 'Student permanently deleted.');
+    }
+
     // ==========================================
     // 8. BULK ACTIONS (Multiple Select Logic)
     // ==========================================
@@ -219,6 +270,7 @@ class StudentController extends Controller
             'student_ids' => ['required', 'array', 'list', 'max:2000'],
             'student_ids.*' => ['required', 'integer', 'distinct', 'min:1'],
             'action' => ['required', Rule::in(['struck_off', 'pass_out', 'promote', 'print'])],
+            'struck_off_reason' => 'nullable|string|max:1000',
         ]);
         if ($data['action'] === 'print') {
             return redirect()->route('students.print', ['ids' => implode(',', $data['student_ids']), 'pdf' => 1]);
@@ -241,7 +293,13 @@ class StudentController extends Controller
             return back()->with('success', 'Selected students promoted successfully.');
         }
         $status = $data['action'] === 'pass_out' ? 'Pass out' : 'Struck off';
-        $students->update(['status' => $status]);
+        $change = ['status' => $status];
+        if ($status !== 'Struck off') {
+            $change['struck_off_reason'] = null;
+        } elseif (isset($data['struck_off_reason'])) {
+            $change['struck_off_reason'] = $data['struck_off_reason'];
+        }
+        $students->update($change);
 
         return back()->with('success', "Selected students marked as {$status}.");
     }
@@ -253,12 +311,26 @@ class StudentController extends Controller
     {
         $academy = $request->user()->academy;
         abort_unless($academy, 403);
-        $data = $request->validate(['ids' => [$request->isMethod('POST') ? 'required' : 'sometimes', 'string', 'max:24000', 'regex:/\A[0-9,]+\z/']]);
-        $students = Student::withPlacementDetails($academy->id)
+        $data = $request->validate([
+            'ids' => [$request->isMethod('POST') ? 'required' : 'sometimes', 'string', 'max:24000', 'regex:/\A[0-9,]+\z/'],
+            'status' => ['nullable', Rule::in(['Active', 'Pass out', 'Struck off'])],
+        ]);
+        $status = $request->route('status') ?? $data['status'] ?? null;
+        $inactiveList = self::INACTIVE_LISTS[$status] ?? null;
+        $query = Student::withPlacementDetails($academy->id, includeGroup: $inactiveList !== null)
             ->where('academy_id', $academy->id)
-            ->when(isset($data['ids']), fn ($query) => $query->whereIntegerInRaw('id', PrintSelection::ids($data['ids'])),
-                fn ($query) => $this->directoryFilters($query, $request))
-            ->latest()->orderBy('id')->get(['id', 'academic_class_id', 'section_id', 'roll_number', 'name', 'father_name', 'mobile', 'status']);
+            ->when(isset($data['ids']), fn ($query) => $query->whereIntegerInRaw('id', PrintSelection::ids($data['ids']))
+                ->when($status, fn ($query) => $query->where('status', $status)), fn ($query) => $this->directoryFilters($query, $request, $status))
+            ->latest()->orderBy('id');
+
+        if ($inactiveList) {
+            [$listRoute, $title] = $inactiveList;
+            $students = $query->get();
+
+            return ReportPreview::respond($request, 'students.inactive-print', compact('students', 'academy', 'status', 'title', 'listRoute'), $title, preferLogo: true);
+        }
+
+        $students = $query->get(['id', 'academic_class_id', 'section_id', 'roll_number', 'name', 'father_name', 'mobile', 'status']);
 
         return ReportPreview::respond($request, 'students.print', compact('students', 'academy'), 'Students List');
     }

@@ -1,4 +1,4 @@
-<x-app-layout title="Students Directory">
+<x-app-layout :title="$title">
     <div class="min-w-0">
         <x-admission-success />
         
@@ -9,25 +9,27 @@
         @endif
 
         <div class="portal-toolbar flex-col md:flex-row mb-6 gap-4">
-            <h1 class="portal-heading">Students Directory</h1>
+            <h1 class="portal-heading">{{ $title }}</h1>
             
             <div class="portal-toolbar-actions">
-                <a href="{{ route('students.print', [...request()->only(['class_id', 'status', 'search']), 'pdf' => 1]) }}" target="_blank" rel="noopener"
+                <a href="{{ route($printRoute, [...request()->only(['class_id', 'search']), ...($status === 'Active' ? ['status' => $status] : []), 'pdf' => 1]) }}" target="_blank" rel="noopener"
                     class="portal-action portal-action-secondary px-4 py-2 text-sm">Preview Filtered List</a>
                 @can('manage admissions')
                     <a href="{{ route('admission.create') }}" class="portal-action portal-action-primary font-medium px-4 py-2 text-sm transition">
                         + New Admission
                     </a>
                 @endcan
-                <a href="{{ route('students.export') }}" class="portal-action portal-action-secondary font-medium px-4 py-2 text-sm transition">
+                @if($status === 'Active')
+                    <a href="{{ route('students.export') }}" class="portal-action portal-action-secondary font-medium px-4 py-2 text-sm transition">
                     Export CSV
-                </a>
+                    </a>
+                @endif
             </div>
         </div>
 
         <!-- Filters (Class & Status) -->
         <div class="portal-panel p-4 mb-6">
-            <form action="{{ route('students.index') }}" method="GET" class="flex flex-wrap gap-4 items-end">
+            <form action="{{ route($listRoute) }}" method="GET" class="flex flex-wrap gap-4 items-end">
                 <label class="flex-1 min-w-[200px] text-xs font-medium text-gray-500">
                     Search students
                     <input type="search" name="search" value="{{ request('search') }}" placeholder="Name or Std. ID" class="mt-1 block w-full text-sm">
@@ -41,26 +43,17 @@
                         @endforeach
                     </select>
                 </div>
-                <div class="flex-1 min-w-[200px]">
-                    <label class="block text-xs font-medium text-gray-500 mb-1">Status</label>
-                    <select name="status" class="w-full bg-gray-50 border-gray-200 rounded-md text-sm px-3 py-2">
-                        <option value="">All Status</option>
-                        <option value="Active" {{ request('status') == 'Active' ? 'selected' : '' }}>Active</option>
-                        <option value="Pass out" {{ request('status') == 'Pass out' ? 'selected' : '' }}>Pass out</option>
-                        <option value="Struck off" {{ request('status') == 'Struck off' ? 'selected' : '' }}>Struck off</option>
-                    </select>
-                </div>
                 <div>
                     <button type="submit" class="portal-action portal-action-primary px-6 py-2 text-sm transition">Filter List</button>
-                    @if(request()->filled('class_id') || request()->filled('status') || request()->filled('search'))
-                        <a href="{{ route('students.index') }}" class="ml-2 text-sm text-gray-500 hover:underline">Clear</a>
+                    @if(request()->filled('class_id') || request()->filled('search'))
+                        <a href="{{ route($listRoute) }}" class="ml-2 text-sm text-gray-500 hover:underline">Clear</a>
                     @endif
                 </div>
             </form>
         </div>
 
         <!-- BULK ACTION FORM & TABLE -->
-        <form method="POST" action="{{ route('students.print.selected', ['pdf' => 1]) }}" id="student-preview-form" target="_blank" hidden>
+        <form method="POST" action="{{ route($selectedPrintRoute, ['pdf' => 1]) }}" id="student-preview-form" target="_blank" hidden>
             @csrf
             <input type="hidden" name="ids">
         </form>
@@ -93,6 +86,12 @@
                 <select name="new_subject_group_id" id="promote-group" aria-label="New subject group" class="border-gray-300 rounded-md text-sm py-1.5 hidden" disabled>
                     <option value="">Select Subject Group</option>
                 </select>
+                @can('edit students')
+                    <div id="bulk-reason-row" hidden>
+                        <label for="bulk-reason" class="block text-xs font-medium">Struck Off Reason (Optional)</label>
+                        <input type="text" id="bulk-reason" name="struck_off_reason" maxlength="1000" value="{{ old('struck_off_reason') }}" disabled>
+                    </div>
+                @endcan
                 <x-input-error :messages="$errors->all()" />
 
                 <button type="submit" class="portal-action portal-action-primary px-4 py-1.5 text-sm font-medium transition">Apply</button>
@@ -108,6 +107,7 @@
                             <th class="px-6 py-4">Student Info</th>
                             <th class="px-6 py-4">Class</th>
                             <th class="px-4 py-4">Status</th>
+                            @if($status === 'Struck off')<th class="px-6 py-4">Reason</th>@endif
                             <th class="px-6 py-4 text-right">Actions</th>
                         </tr>
                     </thead>
@@ -130,12 +130,20 @@
                                         {{ $student->status }}
                                     </span>
                                 </td>
+                                @if($status === 'Struck off')
+                                    <td class="max-w-xs whitespace-normal break-words px-6 py-4">{{ $student->struck_off_reason ?: '—' }}</td>
+                                @endif
                                 <td class="px-6 py-4 text-right space-x-2">
                                     <a href="{{ route('students.show', $student->id) }}" class="text-blue-600 font-semibold hover:underline">Profile</a>
+                                    @if($status !== 'Active')
+                                        @can('edit students')
+                                            <a href="{{ route('students.edit', $student) }}" class="text-blue-600 font-semibold hover:underline">Edit</a>
+                                        @endcan
+                                    @endif
                                 </td>
                             </tr>
                         @empty
-                            <tr><td colspan="6" class="px-6 py-10 text-center text-gray-500">No students found matching filters.</td></tr>
+                            <tr><td colspan="{{ $status === 'Struck off' ? 7 : 6 }}" class="px-6 py-10 text-center text-gray-500">No students found matching filters.</td></tr>
                         @endforelse
                     </tbody>
                 </table>
@@ -168,6 +176,8 @@
         const promoteClass = document.getElementById('promote-class');
         const promoteSection = document.getElementById('promote-section');
         const promoteGroup = document.getElementById('promote-group');
+        const reasonRow = document.getElementById('bulk-reason-row');
+        const reasonInput = document.getElementById('bulk-reason');
         const classUrl = @js(route('admission.class-data', ['id' => '__class__']));
         let pending;
         document.getElementById('bulk-action-select').addEventListener('change', function () {
@@ -177,6 +187,10 @@
                 select.disabled = !promote;
             }
             promoteClass.required = promoteGroup.required = promote;
+            if (reasonRow) {
+                reasonRow.hidden = this.value !== 'struck_off';
+                reasonInput.disabled = reasonRow.hidden;
+            }
         });
         promoteClass.addEventListener('change', async function () {
             pending?.abort();

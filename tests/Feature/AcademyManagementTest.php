@@ -53,6 +53,8 @@ class AcademyManagementTest extends TestCase
 
         $this->put(route('superadmin.academies.update', $academy), [
             'academy_name' => 'North Campus',
+            'address' => 'Academy Road',
+            'contact' => '1234',
             'letterhead' => UploadedFile::fake()->image('replacement.png'),
         ])->assertRedirect($details)->assertSessionHasNoErrors();
 
@@ -67,16 +69,35 @@ class AcademyManagementTest extends TestCase
             Permission::findOrCreate('view inquiries'),
         ]);
         $this->flushSession()->actingAs($principal);
-        $inquiry = \App\Models\AdmissionInquiry::create(['academy_id' => $academy->id, 'name' => 'Preview Inquiry', 'phone' => '123']);
+        $class = AcademicClass::create(['academy_id' => $academy->id, 'name' => '9th']);
+        $inquiry = \App\Models\AdmissionInquiry::create([
+            'academy_id' => $academy->id, 'name' => 'Preview Inquiry', 'phone' => '0300 1234567',
+            'father_name' => 'Inquiry Parent', 'academic_class_id' => $class->id,
+            'remarks' => "Prefers evening classes.\nCall after <6 pm>.",
+        ]);
+        $viewer = User::factory()->create(['academy_id' => $academy->id]);
+        $viewer->givePermissionTo(Permission::findOrCreate('view inquiries'));
+        $this->flushSession()->actingAs($viewer)->get(route('inquiries.index'))->assertOk()->assertDontSee('id="delete-selected"', false);
+        $this->flushSession()->actingAs($principal);
         $this->get(route('students.print'))->assertOk()->assertSee(asset('storage/'.$updated->letterhead))
             ->assertDontSee(asset('storage/'.$updated->logo));
         $this->post(route('inquiries.print'), ['ids' => (string) $inquiry->id])
-            ->assertOk()->assertSee(asset('storage/'.$updated->letterhead));
+            ->assertOk()->assertSee('src="'.asset('storage/'.$updated->logo).'"', false)
+            ->assertDontSee(asset('storage/'.$updated->letterhead))
+            ->assertSeeText('North Campus')->assertSeeText('Academy Road')->assertSeeText('1234')
+            ->assertSeeText('1 inquiry')
+            ->assertSeeText('Inquiry Parent')->assertSeeText('0300 1234567')->assertSeeText('9th')
+            ->assertSeeText('Remarks / Details')->assertSee('Prefers evening classes.<br>', false)
+            ->assertSee('Call after <6 pm>.');
         $this->post(route('inquiries.print', ['pdf' => 1]), ['ids' => (string) $inquiry->id])
             ->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->get(route('inquiries.index'))->assertOk()->assertSee('id="bulk-actions" hidden', false)
+            ->assertSeeInOrder(['<th scope="col"', '<span>Actions</span>', 'id="bulk-actions" hidden', 'Delete Selected'], false);
 
         $this->flushSession()->actingAs($admin)->put(route('superadmin.academies.update', $academy), [
             'academy_name' => 'North Campus',
+            'address' => 'Academy Road',
+            'contact' => '1234',
             'remove_letterhead' => '1',
         ])->assertRedirect($details)->assertSessionHasNoErrors();
         $this->assertNull($academy->fresh()->letterhead);

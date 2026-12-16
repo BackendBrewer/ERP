@@ -33,7 +33,7 @@ class InquiryController extends Controller
         $inquiries = AdmissionInquiry::with(['academicClass' => fn ($query) => $query->where('academy_id', $academy->id)->select('id', 'name')])->where('academy_id', $academy->id)
             ->whereIntegerInRaw('id', PrintSelection::ids($data['ids']))->latest()->get();
 
-        return ReportPreview::respond($request, 'inquiries.print', compact('academy', 'inquiries'), 'Admission Inquiries');
+        return ReportPreview::respond($request, 'inquiries.print', compact('academy', 'inquiries'), 'Admission Inquiries', preferLogo: true);
     }
 
     // Form Dikhane ke liye (Updated for Inquiry Conversion)
