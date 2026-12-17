@@ -67,6 +67,63 @@ Gateway acceptance does not confirm handset delivery. Run the acceptance tests w
 
 The Students Directory also includes Admissions by date (with a printable, date-filtered PDF) and printable section/student ID cards. Cards show the academy, student name, roll number, and class/section only; they do not implement a QR scanner.
 
+## Communication
+
+The **Communication** sidebar combines a staff notice inbox, reusable templates,
+SMS campaigns, and campaign history. Existing class announcements, absence SMS,
+result SMS, and (when present) fee reminders still use their existing workflows.
+
+1. In a backed-up environment, run the new migration and update the permission catalog:
+   `php artisan migrate` and `php artisan db:seed --class=PermissionSeeder`.
+2. Verified staff can sign into their own notice inbox. Grant `send communication sms`
+   for SMS, `publish communication notices` for notices, and `manage communication`
+   for academy-wide scope, all campaign history, and template administration.
+   Principals have the standard full academy access; vice principals have
+   academy-wide scope and need the applicable sending permissions. Other senders
+   can address authorized sections only and see their own in-scope history.
+3. Save a template or type a message using `{{name}}`, `{{academy}}`, `{{class}}`,
+   `{{section}}`, or `{{student_id}}`. Staff messages fill only the first two
+   variables. The preview skips invalid contacts and duplicate numbers. SMS
+   uses the contact saved on the active student record, or the staff phone for
+   staff campaigns. In-app notices go to staff accounts; there is no guardian portal.
+4. Review the preview, then explicitly confirm. The preview expires in 15
+   minutes and must be repeated when a recipient or rendered message changes.
+   Limit each campaign to 250 source records. Rendered SMS is limited to 500
+   characters and may cost multiple provider segments. Only contact audiences
+   authorized by academy policy to receive these messages.
+
+### SMS gateway integration
+
+SMS is off until `COMMUNICATION_SMS_URL` and `COMMUNICATION_SMS_TOKEN` are set.
+Configure the gateway (or a small provider adapter) to accept an HTTPS POST with
+bearer authentication, JSON fields `to`, `message`, `client_reference`, and
+the `Idempotency-Key` header. The same reference/key is used for every
+attempt. Jobs skip changed contacts and campaigns older than 24 hours rather
+than sending stale content. A successful response means accepted; for delivery tracking it must
+include an `id` field. Explicit HTTP rejections can be retried from history,
+up to three attempts. Timeouts/ambiguous outcomes are not retried automatically;
+check the provider before sending a replacement.
+
+Run the dedicated worker after setup:
+
+```sh
+php artisan queue:work database --queue=communication-sms --tries=1 --timeout=20
+```
+
+Configure `COMMUNICATION_WEBHOOK_SECRET` (at least 32 bytes) for verified delivery.
+The adapter should post JSON to `/api/communication/sms-receipt` with
+`client_reference`, gateway `id`, and `status` (`delivered` or `undelivered`).
+Set `X-Communication-Timestamp` to current Unix seconds and
+`X-Communication-Signature` to lowercase hex HMAC-SHA256 of
+`timestamp + '.' + raw JSON` with the webhook secret. Keep secrets out of Git.
+A signed receipt with the same sender reference and gateway ID is required
+before the UI reports handset delivery. Replays are idempotent. Existing
+attendance/result/fee SMS adapters and histories are not rewritten.
+
+Run feature tests on an in-memory SQLite database with fake HTTP and queue
+providers. Do not configure real secrets for the tests or run migrations
+against live family data as part of verification.
+
 ## Agentic Development
 
 Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:

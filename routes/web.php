@@ -4,6 +4,7 @@ use App\Http\Controllers\AcademyController;
 use App\Http\Controllers\AssignedAttendanceController;
 use App\Http\Controllers\AttendanceReportController;
 use App\Http\Controllers\ClassAnnouncementController;
+use App\Http\Controllers\CommunicationController;
 use App\Http\Controllers\CoordinatorStudentController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ExaminationController;
@@ -51,6 +52,18 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/reception_coordinator/dashboard', [DashboardController::class, 'show'])->name('coordinator.reception_dashboard')->middleware('role:Reception Coordinator');
     Route::get('/teacher/dashboard', [DashboardController::class, 'show'])->name('teacher.dashboard')->middleware('role:Teacher');
     Route::get('/announcements', [ClassAnnouncementController::class, 'index'])->name('announcements.index');
+
+    Route::middleware('academy')->prefix('communication')->name('communication.')->group(function () {
+        Route::get('/', [CommunicationController::class, 'index'])->name('index');
+        Route::post('/notices/{notice}/read', [CommunicationController::class, 'read'])->whereNumber('notice')->name('read');
+        Route::post('/preview', [CommunicationController::class, 'preview'])->middleware('throttle:20,1')->block(10, 10)->name('preview');
+        Route::post('/confirm', [CommunicationController::class, 'confirm'])->middleware('throttle:8,1')->block(10, 10)->name('confirm');
+        Route::get('/history', [CommunicationController::class, 'history'])->name('history');
+        Route::get('/history/{campaign}', [CommunicationController::class, 'show'])->whereNumber('campaign')->name('show');
+        Route::post('/history/{campaign}/{recipient}/retry', [CommunicationController::class, 'retry'])->whereNumber(['campaign', 'recipient'])->middleware('throttle:10,1')->name('retry');
+        Route::post('/templates', [CommunicationController::class, 'saveTemplate'])->name('templates.store');
+        Route::put('/templates/{template}', [CommunicationController::class, 'saveTemplate'])->whereNumber('template')->name('templates.update');
+    });
     Route::get('/attendance/reports', [AttendanceReportController::class, 'index'])->middleware('throttle:reports')->name('attendance.report');
     Route::prefix('examinations')->name('examinations.')->group(function () {
         Route::get('/', [ExaminationController::class, 'index'])->name('index');

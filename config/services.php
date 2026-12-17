@@ -39,6 +39,13 @@ return [
         'queue_connection' => env('FEE_SMS_QUEUE_CONNECTION', 'database'),
     ],
 
+    'communication' => [
+        'url' => env('COMMUNICATION_SMS_URL'),
+        'token' => env('COMMUNICATION_SMS_TOKEN'),
+        'webhook_secret' => env('COMMUNICATION_WEBHOOK_SECRET'),
+        'queue_connection' => env('COMMUNICATION_QUEUE_CONNECTION', 'database'),
+    ],
+
     'attendance_sms' => [
         'url' => env('ATTENDANCE_SMS_URL'),
         'token' => env('ATTENDANCE_SMS_TOKEN'),

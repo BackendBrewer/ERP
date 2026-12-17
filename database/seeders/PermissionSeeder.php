@@ -21,6 +21,7 @@ class PermissionSeeder extends Seeder
             'view exams', 'manage exams', 'enter marks', 'generate results',
             'manage settings',
             'send sms', 'send emails', 'view notices',
+            'manage communication', 'send communication sms', 'publish communication notices',
             'manage admissions', 'view inquiries', 'manage inquiries'
         ];
 

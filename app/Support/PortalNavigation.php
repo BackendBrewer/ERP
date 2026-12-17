@@ -48,6 +48,10 @@ class PortalNavigation
             $items[] = ['leaves.index', 'Manage Leaves', 'calendar', 'leaves.*'];
         }
 
+        if ($user->academy_id) {
+            $items[] = ['communication.index', 'Communication', 'message', 'communication.*'];
+        }
+
         if ($user->can('view fee')) {
             $items[] = ['fees.index', 'Fees & Cash Closing', 'book', 'fees.*'];
         }
