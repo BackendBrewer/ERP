@@ -67,7 +67,7 @@ body.erp-dashboard {
 [data-sidebar-collapsed] .erp-dashboard .dashboard-sidebar-toggle .dashboard-icon { transform: rotate(180deg); }
 
 .erp-dashboard :is(.dashboard-brand, .dashboard-icon-box) { display: inline-grid; flex: none; place-items: center; overflow: hidden; border-radius: .65rem; }
-.erp-dashboard .dashboard-brand { width: 2.45rem; height: 2.45rem; background: #bbe8d6; color: #123c32; }
+.erp-dashboard .dashboard-brand { width: 2.45rem; height: 2.45rem; border-radius: 50%; background: #bbe8d6; color: #123c32; }
 .erp-dashboard .dashboard-brand img, .erp-dashboard .dashboard-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .erp-dashboard .dashboard-brand img { object-fit: contain; padding: .15rem; }
 .erp-dashboard .dashboard-mobile-brand { display: none; }

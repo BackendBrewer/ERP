@@ -124,6 +124,14 @@ Run feature tests on an in-memory SQLite database with fake HTTP and queue
 providers. Do not configure real secrets for the tests or run migrations
 against live family data as part of verification.
 
+## Student ID cards
+
+Open **Students → Student ID Cards** for a class section, or print an individual card from the student profile. Use A4 at 100% scale (Actual size), with browser headers and footers disabled.
+
+The verification QR is generated locally, with no external QR service. Before printing, set `APP_URL` to the stable ERP address reachable from the scanning phone. Use HTTPS for a deployed ERP. For a local phone test, use a private LAN address on a trusted network rather than `127.0.0.1`. Do not expose the local development server to the internet. When the address or application key changes, reprint affected cards.
+
+The verification page is read-only and only shows the academy name, initials and the last two roll-number characters for an active student at an enabled academy. It does not show the full student record. A verified result does not prove that the person holding the card is the student.
+
 ## Agentic Development
 
 Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:

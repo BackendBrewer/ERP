@@ -299,6 +299,50 @@ class AcademicSessionsFeesTest extends TestCase
         $this->get(route('students.id-cards', ['section_id' => $foreignSection->id]))->assertSessionHasErrors('section_id');
     }
 
+    public function test_student_id_verification_is_individual_and_does_not_expose_private_records(): void
+    {
+        $this->withoutVite();
+        config(['app.url' => 'https://academy.example.test']);
+        [$principal, , $section, $student] = $this->academyFixture();
+        [, , , $otherStudent] = $this->academyFixture();
+        $second = $student->replicate();
+        $second->name = 'Second Example';
+        $second->roll_number = '876543';
+        $second->save();
+
+        $this->actingAs($principal);
+        $card = $this->get(route('students.id-cards', $student->id))->assertOk()
+            ->assertSee('Scan to verify')->assertSee('Science')->assertSee('2026-01-01')
+            ->assertDontSee('03000000000')->assertDontSee('Demo Parent');
+        $batch = $this->get(route('students.id-cards', ['section_id' => $section->id]))->assertOk();
+        $code = $card->viewData('codes')[$student->id];
+        $this->assertSame($code, $batch->viewData('codes')[$student->id]);
+        $this->assertNotSame($code['url'], $batch->viewData('codes')[$second->id]['url']);
+        $this->assertStringStartsWith('data:image/svg+xml;base64,', $code['image']);
+        $this->assertStringStartsWith('https://academy.example.test/v/', $code['url']);
+
+        $this->app['auth']->guard()->logout();
+        $verify = parse_url($code['url'], PHP_URL_PATH);
+        $this->get($verify)->assertOk()
+            ->assertHeader('Referrer-Policy', 'no-referrer')
+            ->assertHeader('X-Robots-Tag', 'noindex, nofollow, noarchive')
+            ->assertSee('Student ID verified')->assertSee('Test Academy')->assertSee('DS')
+            ->assertDontSee('Demo Student')->assertDontSee('123456')->assertDontSee('03000000000');
+        $this->get(substr($verify, 0, -1).($verify[-1] === 'A' ? 'B' : 'A'))
+            ->assertNotFound()->assertDontSee('Test Academy');
+        $proof = basename($verify);
+        $this->get(route('students.cards.verify', [$otherStudent->academy_id, $otherStudent->id, $proof], absolute: false))
+            ->assertNotFound();
+        $this->get(route('students.cards.verify', [$student->academy_id, $second->id, $proof], absolute: false))
+            ->assertNotFound();
+
+        $student->update(['status' => 'Pass out']);
+        $this->get($verify)->assertNotFound()->assertDontSee('Test Academy');
+        $student->update(['status' => 'Active']);
+        $principal->academy->update(['is_enabled' => false]);
+        $this->get($verify)->assertNotFound()->assertDontSee('Test Academy');
+    }
+
     private function sessionInput(): array
     {
         return ['name' => '2026', 'starts_on' => '2026-01-01', 'ends_on' => '2026-12-31'];

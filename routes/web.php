@@ -23,6 +23,7 @@ use App\Http\Controllers\Principal\StudentOfficeReportController;
 use App\Http\Controllers\Principal\SubjectController;
 use App\Http\Controllers\PortalPhotoController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\StudentCardVerificationController;
 use App\Http\Controllers\TeacherActionController;
 use App\Http\Controllers\WhatsAppSandboxController;
 use App\Http\Middleware\EnsureAcademyAttendanceAccess;
@@ -31,6 +32,11 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', function () {
     return view('welcome');
 });
+
+Route::get('/v/{academy}/{student}/{proof}', StudentCardVerificationController::class)
+    ->where(['academy' => '[1-9][0-9]{0,17}', 'student' => '[1-9][0-9]{0,17}', 'proof' => '[A-Za-z0-9_-]{22}'])
+    ->middleware('throttle:30,1')
+    ->name('students.cards.verify');
 
 // Auth Required Routes
 Route::get('/result-card/shared', [ExaminationReportController::class, 'shared'])->middleware(['signed', 'throttle:30,1'])->name('examinations.shared');

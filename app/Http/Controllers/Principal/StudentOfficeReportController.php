@@ -7,6 +7,7 @@ use App\Models\AcademicClass;
 use App\Models\Section;
 use App\Models\Student;
 use App\Support\ReportPreview;
+use App\Support\StudentCardVerification;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -46,7 +47,7 @@ final class StudentOfficeReportController extends Controller
             ->header('Cache-Control', 'private, no-store');
     }
 
-    public function idCards(Request $request, ?int $student = null)
+    public function idCards(Request $request, StudentCardVerification $verification, ?int $student = null)
     {
         $academy = $request->user()->academy;
         abort_unless($academy, 403);
@@ -59,15 +60,21 @@ final class StudentOfficeReportController extends Controller
             : collect();
         $cards = collect();
         if ($student !== null || isset($input['section_id'])) {
-            $query = Student::withPlacementDetails($academy->id)->where('academy_id', $academy->id)->where('status', 'Active');
-            $columns = ['id', 'name', 'roll_number', 'academic_class_id', 'section_id', 'photo'];
+            $query = Student::withPlacementDetails($academy->id, includeGroup: true)->where('academy_id', $academy->id)->where('status', 'Active');
+            $columns = ['id', 'name', 'roll_number', 'academic_class_id', 'section_id', 'photo', 'subject_group_id', 'admission_date'];
             $cards = $student !== null ? collect([$query->findOrFail($student, $columns)])
                 : $query->where('section_id', $input['section_id'])->orderBy('roll_number')->limit(251)->get($columns);
             if ($cards->count() > 250) {
                 throw ValidationException::withMessages(['section_id' => 'This section is too large for one print run. Use individual student cards.']);
             }
         }
-        return response()->view('students.id-cards', compact('academy', 'cards', 'sections', 'input', 'student'))
+        $codes = $cards->mapWithKeys(function (Student $card) use ($academy, $verification) {
+            $url = $verification->url($academy->id, $card->id);
+
+            return [$card->id => ['url' => $url, 'image' => $verification->image($url)]];
+        });
+
+        return response()->view('students.id-cards', compact('academy', 'cards', 'sections', 'input', 'student', 'codes'))
             ->header('Cache-Control', 'private, no-store');
     }
 }
