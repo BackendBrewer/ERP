@@ -36,6 +36,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'academy' => RequireAcademy::class,
             'verified' => VerifyPortalEmail::class,
         ]);
+        $middleware->trustProxies(at: ['127.0.0.1', '::1']);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->dontFlash('principal_password');

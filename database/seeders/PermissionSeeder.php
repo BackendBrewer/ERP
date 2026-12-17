@@ -16,7 +16,7 @@ class PermissionSeeder extends Seeder
             'view staff', 'create staff', 'edit staff', 'delete staff', 'manage permissions',
             'view classes', 'manage classes', 'view subjects', 'manage subjects',
             'view students', 'create students', 'edit students', 'delete students',
-            'view fee', 'collect fee', 'generate fee bills', 'manage fee discounts',
+            'view fee', 'collect fee', 'generate fee bills', 'manage fee discounts', 'approve fee credits',
             'view attendance', 'mark attendance', 'edit attendance', 'manage attendance',
             'view exams', 'manage exams', 'enter marks', 'generate results',
             'manage settings',

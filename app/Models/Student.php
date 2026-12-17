@@ -12,6 +12,16 @@ class Student extends Model
 
     protected $guarded = ['id'];
 
+    protected static function booted(): void
+    {
+        static::saved(function (Student $student) {
+            if ($student->wasRecentlyCreated || $student->wasChanged(['status', 'academic_class_id', 'section_id', 'subject_group_id', 'deleted_at'])) {
+                app(\App\Services\AcademicSessions::class)->sync($student);
+            }
+        });
+        static::deleted(fn (Student $student) => app(\App\Services\AcademicSessions::class)->sync($student));
+    }
+
     public function scopeWithPlacementDetails(Builder $query, int $academyId, bool $includeGroup = false): Builder
     {
         $class = fn ($query) => $query->where('academy_id', $academyId)->select('id', 'name');

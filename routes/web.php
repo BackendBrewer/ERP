@@ -8,6 +8,8 @@ use App\Http\Controllers\CoordinatorStudentController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ExaminationController;
 use App\Http\Controllers\ExaminationReportController;
+use App\Http\Controllers\FeeController;
+use App\Http\Controllers\FeeOfficeController;
 use App\Http\Controllers\Principal\AdmissionController;
 use App\Http\Controllers\Principal\ClassController;
 use App\Http\Controllers\Principal\HRController;
@@ -16,6 +18,7 @@ use App\Http\Controllers\Principal\LeaveController;
 use App\Http\Controllers\Principal\SettingController;
 use App\Http\Controllers\Principal\StudentAttendanceController;
 use App\Http\Controllers\Principal\StudentController;
+use App\Http\Controllers\Principal\StudentOfficeReportController;
 use App\Http\Controllers\Principal\SubjectController;
 use App\Http\Controllers\PortalPhotoController;
 use App\Http\Controllers\ProfileController;
@@ -150,6 +153,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // 5. Students Directory
     Route::middleware(['academy', 'permission:view students'])->group(function () {
         Route::get('students/find', [StudentController::class, 'find'])->name('students.find');
+        Route::get('/students/admissions-report', [StudentOfficeReportController::class, 'admissions'])->middleware('throttle:reports')->name('students.admissions-report');
+        Route::get('/students/id-cards/{student?}', [StudentOfficeReportController::class, 'idCards'])->middleware('throttle:reports')->whereNumber('student')->name('students.id-cards');
         Route::get('/students', [StudentController::class, 'index'])->name('students.index');
         Route::get('/students/pass-out', [StudentController::class, 'index'])->defaults('status', 'Pass out')->name('students.passOut');
         Route::get('/students/struck-off', [StudentController::class, 'index'])->defaults('status', 'Struck off')->name('students.struckOff');
@@ -186,6 +191,37 @@ Route::middleware(['auth', 'verified'])->group(function () {
         });
     });
 
+});
+
+Route::middleware(['auth', 'verified', 'academy'])->group(function () {
+    Route::get('/academic-sessions', [FeeController::class, 'sessions'])
+        ->middleware('can:manage settings')->name('academic-sessions.index');
+    Route::post('/academic-sessions', [FeeController::class, 'openSession'])
+        ->middleware('can:manage settings')->name('academic-sessions.store');
+
+    Route::middleware('can:view fee')->prefix('fees')->name('fees.')->group(function () {
+        Route::get('/', [FeeController::class, 'index'])->name('index');
+        Route::get('/batch-print', [FeeOfficeController::class, 'bulkPrint'])->middleware('throttle:reports')->name('bulk-print');
+        Route::post('/heads', [FeeOfficeController::class, 'saveHead'])->middleware('can:generate fee bills')->name('heads.store');
+        Route::put('/heads/{head}', [FeeOfficeController::class, 'saveHead'])->middleware('can:generate fee bills')->whereNumber('head')->name('heads.update');
+        Route::middleware('can:send sms')->prefix('reminders')->name('reminders.')->group(function () {
+            Route::post('/preview', [FeeOfficeController::class, 'reminderPreview'])->middleware('throttle:20,1')->name('preview');
+            Route::post('/send', [FeeOfficeController::class, 'sendReminders'])->middleware('throttle:8,1')->block(10, 10)->name('send');
+            Route::get('/', [FeeOfficeController::class, 'reminderHistory'])->name('history');
+            Route::post('/{reminder}/retry', [FeeOfficeController::class, 'retryReminder'])->middleware('throttle:8,1')->whereNumber('reminder')->name('retry');
+        });
+        Route::post('/issue', [FeeController::class, 'issue'])->middleware('can:generate fee bills')->name('issue');
+        Route::get('/{invoice}', [FeeController::class, 'show'])->whereNumber('invoice')->name('show');
+        Route::get('/{invoice}/print', [FeeController::class, 'printInvoice'])->whereNumber('invoice')->name('print');
+        Route::post('/{invoice}/payments', [FeeController::class, 'pay'])
+            ->middleware('can:collect fee')->whereNumber('invoice')->name('pay');
+        Route::get('/{invoice}/payments/{payment}/receipt', [FeeController::class, 'receipt'])
+            ->whereNumber(['invoice', 'payment'])->name('receipt');
+        Route::post('/{invoice}/credits', [FeeController::class, 'requestCredit'])
+            ->middleware('can:manage fee discounts')->whereNumber('invoice')->name('credits.store');
+        Route::post('/{invoice}/credits/{credit}/approve', [FeeController::class, 'approveCredit'])
+            ->middleware('can:approve fee credits')->whereNumber(['invoice', 'credit'])->name('credits.approve');
+    });
 });
 
 // Superadmin Routes

@@ -12,6 +12,10 @@
             <h1 class="portal-heading">{{ $title }}</h1>
             
             <div class="portal-toolbar-actions">
+                @if($status === 'Active')
+                    <a href="{{ route('students.admissions-report') }}" class="portal-action portal-action-secondary px-4 py-2 text-sm">Admissions by date</a>
+                    <a href="{{ route('students.id-cards') }}" class="portal-action portal-action-secondary px-4 py-2 text-sm">Print section ID cards</a>
+                @endif
                 <a href="{{ route($printRoute, [...request()->only(['class_id', 'search']), ...($status === 'Active' ? ['status' => $status] : []), 'pdf' => 1]) }}" target="_blank" rel="noopener"
                     class="portal-action portal-action-secondary px-4 py-2 text-sm">Preview Filtered List</a>
                 @can('manage admissions')

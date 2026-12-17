@@ -142,7 +142,13 @@ class StudentController extends Controller
                           
         $listRoute = self::INACTIVE_LISTS[$student->status][0] ?? 'students.index';
 
-        return view('students.show', compact('student', 'listRoute'));
+        $enrollmentHistory = DB::table('student_enrollments as e')
+            ->join('academic_sessions as s', 's.id', '=', 'e.academic_session_id')
+            ->where('s.academy_id', $academyId)->where('e.student_id', $student->id)
+            ->select('e.class_name', 'e.section_name', 'e.started_at', 'e.ended_at', 's.name as session_name')
+            ->orderByDesc('e.id')->paginate(10, pageName: 'enrollment_page')->withQueryString();
+
+        return view('students.show', compact('student', 'listRoute', 'enrollmentHistory'));
     }
 
     // ==========================================
@@ -195,7 +201,7 @@ class StudentController extends Controller
             $data['photo'] = $newPhoto;
         }
         try {
-            $student->update($data);
+            DB::transaction(fn () => $student->update($data), 3);
         } catch (Throwable $exception) {
             if ($newPhoto) {
                 Storage::disk('local')->delete($newPhoto);
@@ -222,7 +228,7 @@ class StudentController extends Controller
         if ($data['status'] !== 'Struck off') {
             $data['struck_off_reason'] = null;
         }
-        $student->update($data);
+        DB::transaction(fn () => $student->update($data), 3);
 
         return back()->with('success', "Student status updated to {$data['status']}");
     }
@@ -233,7 +239,7 @@ class StudentController extends Controller
     public function destroy($id)
     {
         $student = Student::where('academy_id', Auth::user()->academy_id)->findOrFail($id);
-        $student->delete(); // Soft delete (Trash mein jayega)
+        DB::transaction(fn () => $student->delete(), 3);
 
         return back()->with('success', 'Student moved to trash.');
     }
@@ -243,6 +249,9 @@ class StudentController extends Controller
         $academyId = $request->user()->academy_id;
         $student = DB::transaction(function () use ($academyId, $id) {
             $student = Student::withTrashed()->where('academy_id', $academyId)->lockForUpdate()->findOrFail($id);
+            if (DB::table('fee_invoices')->where('academy_id', $academyId)->where('student_id', $id)->exists()) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['student' => 'This student has fee records. Use archive instead of permanent deletion.']);
+            }
             DB::table('examination_marks')->where('student_id', $id)->delete();
             Leave::where('academy_id', $academyId)->whereMorphedTo('leaveable', $student)->delete();
             $student->forceDelete();
@@ -287,8 +296,10 @@ class StudentController extends Controller
                 'new_section_id' => ['bail', 'nullable', 'integer', Rule::exists('sections', 'id')->where('academic_class_id', $class)],
                 'new_subject_group_id' => ['bail', 'required', 'integer', Rule::exists('subject_groups', 'id')->where('academy_id', $academyId)->where('academic_class_id', $class)],
             ]);
-            $students->update(['academic_class_id' => $placement['new_class_id'], 'section_id' => $placement['new_section_id'] ?? null,
-                'subject_group_id' => $placement['new_subject_group_id']]);
+            $this->updatePlacementBatch($students, [
+                'academic_class_id' => $placement['new_class_id'], 'section_id' => $placement['new_section_id'] ?? null,
+                'subject_group_id' => $placement['new_subject_group_id'],
+            ]);
 
             return back()->with('success', 'Selected students promoted successfully.');
         }
@@ -299,7 +310,7 @@ class StudentController extends Controller
         } elseif (isset($data['struck_off_reason'])) {
             $change['struck_off_reason'] = $data['struck_off_reason'];
         }
-        $students->update($change);
+        $this->updatePlacementBatch($students, $change);
 
         return back()->with('success', "Selected students marked as {$status}.");
     }
@@ -307,6 +318,17 @@ class StudentController extends Controller
     // ==========================================
     // 9. PRINT VIEW (Landscape format)
     // ==========================================
+    private function updatePlacementBatch(\Illuminate\Database\Eloquent\Builder $students, array $changes): void
+    {
+        DB::transaction(function () use ($students, $changes) {
+            $students->chunkById(200, function ($batch) use ($changes) {
+                foreach ($batch as $student) {
+                    $student->update($changes);
+                }
+            });
+        }, 3);
+    }
+
     public function printList(Request $request)
     {
         $academy = $request->user()->academy;

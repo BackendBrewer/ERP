@@ -33,6 +33,12 @@ return [
         'token' => env('RESULT_SMS_TOKEN'),
     ],
 
+    'fee_sms' => [
+        'url' => env('FEE_SMS_URL'),
+        'token' => env('FEE_SMS_TOKEN'),
+        'queue_connection' => env('FEE_SMS_QUEUE_CONNECTION', 'database'),
+    ],
+
     'attendance_sms' => [
         'url' => env('ATTENDANCE_SMS_URL'),
         'token' => env('ATTENDANCE_SMS_TOKEN'),

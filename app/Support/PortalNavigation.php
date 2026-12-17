@@ -48,6 +48,14 @@ class PortalNavigation
             $items[] = ['leaves.index', 'Manage Leaves', 'calendar', 'leaves.*'];
         }
 
+        if ($user->can('view fee')) {
+            $items[] = ['fees.index', 'Fees & Cash Closing', 'book', 'fees.*'];
+        }
+
+        if ($user->can('manage settings')) {
+            $items[] = ['academic-sessions.index', 'Academic Sessions', 'calendar', 'academic-sessions.*'];
+        }
+
         if ($leadership || $user->can('manage settings')) {
             $items[] = ['settings.academy', 'Settings', 'gear', 'settings.academy'];
         }

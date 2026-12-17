@@ -3,7 +3,12 @@
         
         <div class="portal-toolbar mb-6">
             <h1 class="portal-heading">Student Profile</h1>
-            <a href="{{ route($listRoute) }}" class="text-sm text-gray-600 dark:text-gray-400 hover:underline">&larr; Back to Student List</a>
+            <div class="portal-toolbar-actions">
+                <a href="{{ route($listRoute) }}" class="text-sm text-gray-600 dark:text-gray-400 hover:underline">&larr; Back to Student List</a>
+                @if($student->status === 'Active')
+                    <a class="portal-action portal-action-secondary px-3 py-2 text-sm" href="{{ route('students.id-cards', $student->id) }}">Print student ID card</a>
+                @endif
+            </div>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -73,6 +78,21 @@
                         </div>
                     </div>
                 </div>
+
+                <section class="portal-panel p-6" aria-labelledby="enrollment-history">
+                    <h2 id="enrollment-history" class="mb-3 text-lg font-semibold">Enrollment history</h2>
+                    <ul class="space-y-2">
+                        @forelse($enrollmentHistory as $placement)
+                            <li>
+                                <b>{{ $placement->session_name }}</b> · {{ $placement->class_name }}{{ $placement->section_name ? ' / '.$placement->section_name : '' }}
+                                <span class="block text-sm">{{ substr($placement->started_at, 0, 10) }} to {{ $placement->ended_at ? substr($placement->ended_at, 0, 10) : 'present' }}</span>
+                            </li>
+                        @empty
+                            <li>No placement history has been recorded yet.</li>
+                        @endforelse
+                    </ul>
+                    <div class="mt-3">{{ $enrollmentHistory->links() }}</div>
+                </section>
 
                 <!-- Fees Overview -->
                 <div class="portal-panel p-6">

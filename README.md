@@ -17,6 +17,15 @@
 - Set `AUTH_REQUIRE_VERIFIED_EMAIL=true` after mail delivery is configured and verified. Provisioned staff who have yet to confirm their address will be prompted to request a verification link. Self-registered users always verify their address before accessing the portal.
 - Set `ATTENDANCE_SMS_URL` and `ATTENDANCE_SMS_TOKEN` to an HTTPS gateway that accepts the same bearer token and JSON request format as the result SMS gateway. Attendance records are marked sent only when the gateway accepts the message.
 
+## Academic sessions and fee billing (v1)
+
+- Back up your local database, then run `php artisan migrate` and `php artisan db:seed --class=PermissionSeeder`. Never use `migrate:fresh` on real data.
+- As Principal, open **Academic Sessions** and enter the current session. Opening a later session immediately closes the previous roster and snapshots active students in their current placements; existing history is preserved. Open the next session only at rollover. Verify student placements and tuition on the existing student profiles before billing.
+- In **Fees & Cash Closing**, issue a monthly bill per student by class or section. A run uses each student's monthly tuition and any fee heads explicitly selected for the batch; skips zero-total students; and will never replace bills for the same student and month. Corrections to unpaid balances use separate approved credits, not edits to original bills.
+- Grant finance staff `view fee`, plus `generate fee bills` or `collect fee` as needed. Fee reminders also require `send sms`. Credit request and approval use `manage fee discounts` and `approve fee credits`; a second authorized staff account must approve. A paid refund, payment reversal, opening-balance import and carry-forward credit are not part of v1.
+- **Daily closing** uses the academy reporting date, totals accepted entries by payment method, and does not call a bank or send funds. Use the numbered receipt for the local record. Hard deletion is blocked for students with invoices; use archive when required.
+- Tests: `php artisan test --filter=AcademicSessionsFeesTest` (in-memory SQLite).
+
 ## About Laravel
 
 Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
@@ -38,6 +47,25 @@ Laravel has the most extensive and thorough [documentation](https://laravel.com/
 In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
 
 You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
+
+## Fee office workflow
+
+On an isolated demo database, apply the academic-session and fee-office migrations and seed permissions before opening Fees & Cash Closing.
+
+- Search by student ID or name. Open the target invoice to compare the selected month with earlier balances, record a full or partial payment, and print or reprint the numbered receipt.
+- Configure additional fee heads with a positive amount; activate them for future use. Select fees deliberately when issuing a class/section batch. The issued bill retains the original labels and amounts even if a head is later changed or disabled.
+- Use **Print existing section challans** to print issued bills separately; this never issues a new bill. Legacy v1 bills without charge lines retain their recorded totals. Credits must still be approved by a different authorized user.
+- Filter **Past due only**, select bills, preview the recipient and message, then confirm the batch. The history distinguishes queued, rejected, skipped, gateway-accepted, and uncertain outcomes. One reminder per invoice per report date is allowed. Confirmed rejections may be retried that day up to three attempts; uncertain outcomes should be checked with the provider rather than automatically resent.
+
+Fee SMS is disabled until `FEE_SMS_URL` and `FEE_SMS_TOKEN` are configured. Use an HTTPS provider endpoint that accepts bearer auth and JSON `to` / `message` and respects the `Idempotency-Key` header. By default reminders use the dedicated `fee-reminders` queue on the database connection:
+
+```sh
+php artisan queue:work database --queue=fee-reminders --tries=1 --timeout=20
+```
+
+Gateway acceptance does not confirm handset delivery. Run the acceptance tests with in-memory SQLite and HTTP fakes; do not send live parent SMS during setup.
+
+The Students Directory also includes Admissions by date (with a printable, date-filtered PDF) and printable section/student ID cards. Cards show the academy, student name, roll number, and class/section only; they do not implement a QR scanner.
 
 ## Agentic Development
 
