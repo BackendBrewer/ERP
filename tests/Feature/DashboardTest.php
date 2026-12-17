@@ -82,9 +82,11 @@ class DashboardTest extends TestCase
         $this->actingAs($principal)->get(route('principal.dashboard'))
             ->assertOk()->assertSee('Quick actions')->assertSee('Admissions')->assertSee('Fees &amp; Cash Closing', false)
             ->assertSee(route('fees.index'))->assertSee(route('fees.reminders.history'));
-        $this->get(route('fees.index'))->assertOk()
-            ->assertSee('class="dashboard-nav-group is-current" open', false)
-            ->assertSee('aria-current="page"', false);
+        $fees = $this->get(route('fees.index'))->assertOk()->assertSee('aria-current="page"', false);
+        $html = new \DOMDocument;
+        $html->loadHTML($fees->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new \DOMXPath($html);
+        $this->assertGreaterThan(0, $xpath->query('//details[@open and contains(@class, "is-current")]//a[@aria-current="page"]')->length);
 
         $reception = User::factory()->create(['academy_id' => $academy->id]);
         $reception->assignRole(Role::findOrCreate('Reception Coordinator'));

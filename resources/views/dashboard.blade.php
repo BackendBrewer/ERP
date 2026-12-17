@@ -43,7 +43,7 @@
                 @foreach($metrics as $metric)
                     @php([$label, $value, $icon] = $metric)
                     @if(isset($metric[3]))
-                        <a class="dashboard-metric dashboard-metric-link" href="{{ $metric[3] }}">
+                        <a @class(['dashboard-metric dashboard-metric-link', 'dashboard-metric-money' => is_string($value)]) href="{{ $metric[3] }}">
                     @else
                         <div class="dashboard-metric">
                     @endif

@@ -126,6 +126,7 @@ body.erp-dashboard {
 .erp-dashboard .dashboard-icon-box { width: 2.25rem; height: 2.25rem; color: var(--dash-accent); background: var(--dash-inset); }
 .erp-dashboard .dashboard-metric strong, .erp-dashboard .dashboard-summary strong { font-size: clamp(1.65rem, 2.75vw, 2.5rem); font-weight: 750; letter-spacing: -.045em; line-height: 1.05; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .erp-dashboard .dashboard-metric > span:not(.dashboard-icon-box) { color: var(--dash-muted); font-size: .82rem; }
+.erp-dashboard .dashboard-metric-money strong { font-size: clamp(1.15rem, 1.65vw, 1.7rem); letter-spacing: -.025em; }
 .erp-dashboard .dashboard-metric-link:hover { border-color: var(--dash-accent); }
 .erp-dashboard .dashboard-metric-link > span:not(.dashboard-icon-box) { display: flex; align-items: center; justify-content: space-between; gap: .35rem; }
 .erp-dashboard .dashboard-metric-link > span:not(.dashboard-icon-box) .dashboard-icon { width: .92rem; color: var(--dash-accent); }
