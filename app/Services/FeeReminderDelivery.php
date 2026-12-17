@@ -33,7 +33,7 @@ final class FeeReminderDelivery
         };
 
         return [
-            'invoice' => $invoice, 'student' => $bill->student_name, 'number' => $bill->roll_number,
+            'invoice' => $invoice, 'student' => $bill->student_name, 'number' => $bill->roll_number, 'period' => substr($bill->period, 0, 7),
             'recipient' => $recipient, 'message' => $message, 'eligible' => $reason === null, 'reason' => $reason,
             'fingerprint' => hash_hmac('sha256', $recipient."\n".$message, (string) config('app.key')),
         ];

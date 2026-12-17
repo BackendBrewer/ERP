@@ -11,8 +11,8 @@ class ExampleTest extends TestCase
     {
         $this->withoutVite();
         $this->get('/')->assertOk()
-            ->assertSeeText('ERP software for academies')->assertSeeText('ERP Modules')->assertSeeText('Team Access')
-            ->assertSee(route('login'))->assertSee('portal-entry-photo-free')
+            ->assertSeeText('Academy management software')->assertSeeText('Explore modules')->assertSeeText('Team access')
+            ->assertSee(route('login'))->assertSee('name="description"', false)->assertSee('rel="canonical"', false)
             ->assertDontSeeText('Campus Gallery')->assertDontSee('<img', false)->assertDontSeeText('Ghazi Chowk');
     }
 

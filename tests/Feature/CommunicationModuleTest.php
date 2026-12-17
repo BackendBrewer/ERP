@@ -23,6 +23,27 @@ class CommunicationModuleTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_whatsapp_sandbox_uses_only_dummy_contacts_and_is_not_available_in_production(): void
+    {
+        $this->withoutVite();
+        Http::fake();
+        [$principal] = $this->fixture();
+        $this->get(route('communication.whatsapp.sandbox'))->assertRedirect(route('login'));
+        $this->actingAs($principal)->get(route('communication.index'))->assertOk()->assertSee('WhatsApp sandbox');
+        $this->get(route('communication.whatsapp.sandbox'))->assertOk()->assertSee('Demo guardian');
+        foreach (['accepted' => 'provider accepted', 'rejected' => 'provider rejected', 'unknown' => 'timed out'] as $scenario => $label) {
+            $this->post(route('communication.whatsapp.sandbox.run'), ['scenario' => $scenario, 'recipient' => '+923001234567'])
+                ->assertOk()->assertSee($label)->assertSee('No message was sent.')->assertDontSee('+923001234567');
+        }
+        $this->post(route('communication.whatsapp.sandbox.run'), ['scenario' => 'invalid'])->assertSessionHasErrors('scenario');
+        $viewer = User::factory()->create(['academy_id' => $principal->academy_id, 'email_verified_at' => now()]);
+        $this->actingAs($viewer)->get(route('communication.whatsapp.sandbox'))->assertForbidden();
+        $this->app->detectEnvironment(fn () => 'production');
+        $this->actingAs($principal)->get(route('communication.whatsapp.sandbox'))->assertNotFound();
+        Http::assertNothingSent();
+        $this->assertDatabaseCount('communication_campaigns', 0);
+    }
+
     public function test_sms_is_previewed_then_queued_only_once_and_delivery_is_verified_by_signed_receipt(): void
     {
         $this->withoutVite();
@@ -46,7 +67,7 @@ class CommunicationModuleTest extends TestCase
         $template = DB::table('communication_templates')->sole();
         $input = ['title' => 'Welcome SMS', 'audience' => 'section', 'channel' => 'sms', 'section_id' => $section->id, 'template_id' => $template->id];
         $this->post(route('communication.preview'), [...$input, 'body' => 'Hello {{unknown}}'])->assertSessionHasErrors('body');
-        $preview = $this->post(route('communication.preview'), $input)->assertOk()
+        $preview = $this->openPreview($input)
             ->assertSee('Hello Demo Student from Test Academy')->assertSee('1 duplicate')->assertDontSee('03001234567');
         Http::assertNothingSent();
         $this->assertDatabaseCount('communication_campaigns', 0);
@@ -92,7 +113,7 @@ class CommunicationModuleTest extends TestCase
         $this->actingAs($recipient)->post(route('communication.preview'), $draft)->assertForbidden();
         $this->actingAs($sender)->post(route('communication.preview'), [...$draft, 'audience' => 'staff'])->assertSessionHasErrors('audience');
         $this->post(route('communication.preview'), [...$draft, 'section_id' => $otherSection->id])->assertSessionHasErrors('section_id');
-        $preview = $this->post(route('communication.preview'), $draft)->assertOk()->assertSee($recipient->name)->assertSee($sender->name);
+        $preview = $this->openPreview($draft)->assertSee($recipient->name)->assertSee($sender->name);
         $this->post(route('communication.confirm'), ['token' => $preview->viewData('token')])->assertRedirect();
         $notice = DB::table('communication_recipients')->where('source_id', $recipient->id)->sole();
         $this->actingAs($other)->post(route('communication.read', $notice->id))->assertNotFound();
@@ -114,12 +135,13 @@ class CommunicationModuleTest extends TestCase
         [$principal, $section, $student] = $this->fixture();
         $draft = ['title' => 'Changed contact', 'channel' => 'sms', 'audience' => 'section',
             'section_id' => $section->id, 'body' => 'Hello {{name}}'];
-        $preview = $this->actingAs($principal)->post(route('communication.preview'), $draft)->assertOk();
+        $this->actingAs($principal);
+        $preview = $this->openPreview($draft);
         $student->update(['mobile' => '03011234567']);
         $this->post(route('communication.confirm'), ['token' => $preview->viewData('token')])->assertSessionHasErrors('audience');
         Queue::assertNothingPushed();
         $this->assertDatabaseCount('communication_campaigns', 0);
-        $preview = $this->post(route('communication.preview'), $draft)->assertOk();
+        $preview = $this->openPreview($draft);
         $this->post(route('communication.confirm'), ['token' => $preview->viewData('token')])->assertRedirect();
         Queue::assertPushed(CommunicationSmsJob::class, 1);
         $row = DB::table('communication_recipients')->sole();
@@ -133,6 +155,38 @@ class CommunicationModuleTest extends TestCase
         $service->deliver($row->id);
         Http::assertSentCount(2);
         $this->assertCount(1, Http::recorded()->map(fn ($pair) => $pair[0]->header('Idempotency-Key')[0])->unique());
+    }
+
+    public function test_unconfigured_sms_displays_a_helpful_preview_without_a_get_405_or_queueing(): void
+    {
+        $this->withoutVite();
+        config(['services.communication.url' => null, 'services.communication.token' => null]);
+        Http::preventStrayRequests();
+        Queue::fake();
+        [$principal, $section] = $this->fixture();
+
+        $this->actingAs($principal);
+        $this->get(route('communication.preview.show'))->assertRedirect(route('communication.index'));
+        $preview = $this->openPreview([
+            'title' => 'Preview only', 'channel' => 'sms', 'audience' => 'section',
+            'section_id' => $section->id, 'body' => 'Hello {{name}}',
+        ])->assertSee('SMS gateway is not configured')->assertDontSee('Confirm and queue SMS');
+        $this->get(route('communication.preview.show'))->assertOk()->assertSee('Preview only');
+        $this->from(route('communication.preview.show'))->post(route('communication.confirm'), ['token' => $preview->viewData('token')])
+            ->assertRedirect(route('communication.preview.show'))->assertSessionHasErrors('channel');
+        $this->get(route('communication.preview.show'))->assertOk()->assertSee('SMS gateway is not configured');
+
+        Queue::assertNothingPushed();
+        Http::assertNothingSent();
+        $this->assertDatabaseCount('communication_campaigns', 0);
+    }
+
+    private function openPreview(array $input)
+    {
+        $this->post(route('communication.preview'), $input)
+            ->assertStatus(303)->assertRedirect(route('communication.preview.show'));
+
+        return $this->get(route('communication.preview.show'))->assertOk();
     }
 
     private function receipt(array $event, ?string $signature = null, int $secondsOld = 0)

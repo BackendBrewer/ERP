@@ -20,23 +20,25 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ $title }} · MSZ ERP</title>
+    <link rel="icon" type="image/svg+xml" href="{{ asset('msz-mark.svg') }}">
+    <title>{{ $title }} | MSZ ERP</title>
+    <meta name="robots" content="noindex, nofollow">
     <style>
         * { box-sizing: border-box; }
-        body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 1.25rem; font: 1rem/1.55 'Segoe UI', sans-serif; color: #f2fcfb; background: radial-gradient(ellipse at 80% 18%, #153f43, transparent 60%), #081a24; }
-        main { width: min(100%, 36rem); padding: clamp(1.5rem, 6vw, 3rem); border: 1px solid #3b5b61; border-radius: 1.65rem; background: #102a34; box-shadow: 0 24px 70px #06151d80; }
-        .status { color: #9cf4dc; font-size: .9rem; font-weight: 700; letter-spacing: .08em; }
+        body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 1.25rem; font: 1rem/1.55 'Segoe UI', sans-serif; color: #162525; background: #f6f7f4; }
+        main { width: min(100%, 36rem); padding: clamp(1.5rem, 6vw, 3rem); border: 1px solid #dce6e1; border-radius: 1rem; border-top: .3rem solid #0f766e; background: #fff; }
+        .status { color: #0f6c61; font-size: .9rem; font-weight: 700; letter-spacing: .08em; }
         h1 { margin: .6rem 0; font-size: clamp(1.85rem, 5vw, 3rem); line-height: 1.12; letter-spacing: -.035em; }
-        p { margin: 0 0 1.5rem; color: #b6cfce; }
+        p { margin: 0 0 1.5rem; color: #526663; }
         nav { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; }
-        a { padding: .6rem .9rem; color: #d7f8ef; border-radius: .65rem; }
-        .primary { background: #9cf4dc; color: #08252b; font-weight: 700; text-decoration: none; }
-        a:focus-visible { outline: 2px solid #9cf4dc; outline-offset: 4px; }
+        a { padding: .6rem .9rem; color: #0f6c61; border-radius: .65rem; }
+        .primary { background: #0f6c61; color: #fff; font-weight: 700; text-decoration: none; }
+        a:focus-visible { outline: 2px solid #0f6c61; outline-offset: 4px; }
     </style>
 </head>
 <body>
     <main>
-        <span class="status">MSZ ERP · {{ $status }}</span>
+        <span class="status">MSZ ERP / {{ $status }}</span>
         <h1>{{ $title }}</h1>
         <p>{{ $description }}</p>
         <nav aria-label="Continue in MSZ ERP">

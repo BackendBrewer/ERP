@@ -2,16 +2,18 @@
 @php($brand = config('app.name') === 'Laravel' ? 'MSZ ERP' : config('app.name', 'MSZ ERP'))
 
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" @class(['dark' => $module])>
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>{{ $title }} · {{ $brand }}</title>
-    <link rel="preconnect" href="https://fonts.bunny.net">
-    <link rel="stylesheet" href="https://fonts.bunny.net/css?family=figtree:400,500,600,700&display=swap">
+    <link rel="icon" type="image/svg+xml" href="{{ asset('msz-mark.svg') }}">
+    <title>{{ $title }} | {{ $brand }}</title>
+    <meta name="robots" content="noindex, nofollow">
+
     <script>
         try {
+            document.documentElement.classList.toggle('dark', localStorage.getItem('erp-theme') === 'dark');
             document.documentElement.toggleAttribute('data-sidebar-collapsed', localStorage.getItem('erp-sidebar-collapsed') === 'true');
         } catch {
             // Use the default layout if browser storage is unavailable.
@@ -27,6 +29,10 @@
     <aside class="dashboard-sidebar dashboard-glass">
         <div class="dashboard-sidebar-header">
             <x-dashboard.brand :user="$user" :brand="$brand" :target="$navigation[0][0]" />
+            <div class="dashboard-sidebar-name">
+                <strong>{{ $brand }}</strong>
+                <span>Academy workspace</span>
+            </div>
             <button type="button" class="dashboard-sidebar-toggle" x-cloak @click="toggleSidebar"
                 aria-controls="dashboard-sidebar-navigation" :aria-expanded="!sidebarCollapsed"
                 :aria-label="sidebarToggleLabel" :title="sidebarToggleLabel">
@@ -34,6 +40,7 @@
             </button>
         </div>
 
+        <p class="dashboard-sidebar-label" aria-hidden="true">Workspace</p>
         <nav id="dashboard-sidebar-navigation" class="dashboard-sidebar-links" aria-label="Main navigation">
             @foreach($navigation as $item)
                 <x-dashboard.nav-entry :item="$item" />
@@ -79,6 +86,9 @@
                     </summary>
                     <div class="dashboard-profile-menu">
                         <a href="{{ route('profile.edit') }}"><x-dashboard.icon name="users" /> Profile</a>
+                        <button type="button" x-cloak @click="toggleTheme" :aria-pressed="isDark" aria-label="Dark theme">
+                            <x-dashboard.icon name="theme" /> <span x-text="isDark ? 'Dark theme: on' : 'Dark theme: off'">Dark theme</span>
+                        </button>
                         <form method="POST" action="{{ route('logout') }}">
                             @csrf
                             <button type="submit"><x-dashboard.icon name="exit" /> Sign out</button>
@@ -88,7 +98,7 @@
             </div>
         </header>
 
-        <main id="dashboard-content" tabindex="-1">{{ $slot }}</main>
+        <main id="dashboard-content" class="dashboard-content-wrap" tabindex="-1">{{ $slot }}</main>
     </div>
 
     <nav class="dashboard-dock dashboard-glass" aria-label="Mobile navigation">

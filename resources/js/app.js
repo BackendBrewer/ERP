@@ -7,6 +7,18 @@ window.Alpine = Alpine;
 Alpine.data('dashboardShell', () => ({
     sidebarCollapsed: document.documentElement.hasAttribute('data-sidebar-collapsed'),
 
+    isDark: document.documentElement.classList.contains('dark'),
+
+    toggleTheme() {
+        this.isDark = !this.isDark;
+        document.documentElement.classList.toggle('dark', this.isDark);
+        try {
+            localStorage.setItem('erp-theme', this.isDark ? 'dark' : 'light');
+        } catch {
+            // Keep the choice for this page when storage is unavailable.
+        }
+    },
+
     get sidebarToggleLabel() {
         return this.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar';
     },

@@ -1,9 +1,12 @@
 <x-app-layout title="Communication">
     <x-slot name="header"><h1 class="portal-heading">Communication</h1></x-slot>
     @include('communication.feedback')
-    <nav class="mb-4 flex flex-wrap gap-4" aria-label="Communication tools">
+    <nav class="portal-tools mb-4 flex flex-wrap" aria-label="Communication tools">
         @if($sms || $notices)<a class="underline" href="#compose">Compose</a>@endif
         <a class="underline" href="#inbox">Staff notice inbox</a>
+        @if(app()->environment('local', 'testing') && auth()->user()->can('send sms'))
+            <a class="underline" href="{{ route('communication.whatsapp.sandbox') }}">WhatsApp sandbox</a>
+        @endif
         @if($global || $sms || $notices)<a class="underline" href="{{ route('communication.history') }}">Campaign history</a>@endif
         @if(auth()->user()->hasAnyRole(['Principal', 'Vice Principal']) || (auth()->user()->hasRole('Teacher') && \App\Support\TeachingAssignments::for(auth()->user())->exists()))
             <a class="underline" href="{{ route('announcements.index') }}">Existing class announcements</a>
@@ -15,7 +18,8 @@
             <a class="underline" href="{{ route('examinations.sms') }}">Result SMS</a>
         @endif
         @if(\Illuminate\Support\Facades\Route::has('fees.reminders.history') && auth()->user()->can('view fee') && auth()->user()->can('send sms'))
-            <a class="underline" href="{{ route('fees.reminders.history') }}">Fee reminders</a>
+            <a class="underline" href="{{ route('fees.reminders.history') }}">Fee SMS history</a>
+            <a class="underline" href="{{ route('fees.index', ['overdue' => 1]) }}#cashier">WhatsApp fee drafts</a>
         @endif
     </nav>
     @if($sms || $notices)

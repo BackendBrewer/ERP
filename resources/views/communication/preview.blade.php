@@ -15,7 +15,9 @@
         <form method="POST" action="{{ route('communication.confirm') }}" class="mt-4 flex flex-wrap items-center gap-4">
             @csrf
             <input type="hidden" name="token" value="{{ $token }}">
-            @if($recipients !== [])
+            @if($draft['channel'] === 'sms' && !$gatewayReady)
+                <p class="text-sm" role="status">SMS gateway is not configured. You can preview the campaign, but cannot send it yet.</p>
+            @elseif($recipients !== [])
                 <button type="submit" class="portal-action portal-action-primary px-4 py-2">{{ $draft['channel'] === 'sms' ? 'Confirm and queue SMS' : 'Confirm and publish notice' }}</button>
             @endif
             <a class="underline" href="{{ route('communication.index') }}#compose">Cancel / edit</a>

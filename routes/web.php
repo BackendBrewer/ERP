@@ -24,6 +24,7 @@ use App\Http\Controllers\Principal\SubjectController;
 use App\Http\Controllers\PortalPhotoController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\TeacherActionController;
+use App\Http\Controllers\WhatsAppSandboxController;
 use App\Http\Middleware\EnsureAcademyAttendanceAccess;
 use Illuminate\Support\Facades\Route;
 
@@ -55,7 +56,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::middleware('academy')->prefix('communication')->name('communication.')->group(function () {
         Route::get('/', [CommunicationController::class, 'index'])->name('index');
+        Route::get('/whatsapp/sandbox', WhatsAppSandboxController::class)->middleware('can:send sms')->name('whatsapp.sandbox');
+        Route::post('/whatsapp/sandbox', WhatsAppSandboxController::class)->middleware(['can:send sms', 'throttle:20,1'])->name('whatsapp.sandbox.run');
         Route::post('/notices/{notice}/read', [CommunicationController::class, 'read'])->whereNumber('notice')->name('read');
+        Route::get('/preview', [CommunicationController::class, 'showPreview'])->middleware('throttle:30,1')->name('preview.show');
         Route::post('/preview', [CommunicationController::class, 'preview'])->middleware('throttle:20,1')->block(10, 10)->name('preview');
         Route::post('/confirm', [CommunicationController::class, 'confirm'])->middleware('throttle:8,1')->block(10, 10)->name('confirm');
         Route::get('/history', [CommunicationController::class, 'history'])->name('history');
@@ -219,6 +223,8 @@ Route::middleware(['auth', 'verified', 'academy'])->group(function () {
         Route::put('/heads/{head}', [FeeOfficeController::class, 'saveHead'])->middleware('can:generate fee bills')->whereNumber('head')->name('heads.update');
         Route::middleware('can:send sms')->prefix('reminders')->name('reminders.')->group(function () {
             Route::post('/preview', [FeeOfficeController::class, 'reminderPreview'])->middleware('throttle:20,1')->name('preview');
+            Route::post('/whatsapp/preview', [FeeOfficeController::class, 'whatsAppPreview'])->middleware('throttle:20,1')->name('whatsapp.preview');
+            Route::get('/whatsapp/{invoice}', [FeeOfficeController::class, 'openWhatsApp'])->middleware(['signed', 'throttle:30,1'])->whereNumber('invoice')->name('whatsapp.open');
             Route::post('/send', [FeeOfficeController::class, 'sendReminders'])->middleware('throttle:8,1')->block(10, 10)->name('send');
             Route::get('/', [FeeOfficeController::class, 'reminderHistory'])->name('history');
             Route::post('/{reminder}/retry', [FeeOfficeController::class, 'retryReminder'])->middleware('throttle:8,1')->whereNumber('reminder')->name('retry');

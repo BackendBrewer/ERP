@@ -46,6 +46,15 @@ return [
         'queue_connection' => env('COMMUNICATION_QUEUE_CONNECTION', 'database'),
     ],
 
+    'whatsapp' => [
+        'version' => env('WHATSAPP_GRAPH_VERSION'),
+        'phone_number_id' => env('WHATSAPP_TEST_PHONE_NUMBER_ID'),
+        'token' => env('WHATSAPP_TEST_ACCESS_TOKEN'),
+        'test_recipient' => env('WHATSAPP_TEST_RECIPIENT'),
+        'test_template' => env('WHATSAPP_TEST_TEMPLATE', 'hello_world'),
+        'test_language' => env('WHATSAPP_TEST_LANGUAGE', 'en_US'),
+    ],
+
     'attendance_sms' => [
         'url' => env('ATTENDANCE_SMS_URL'),
         'token' => env('ATTENDANCE_SMS_TOKEN'),

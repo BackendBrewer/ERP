@@ -65,15 +65,47 @@ final class CommunicationController extends Controller
         $input['class_id'] = $input['audience'] === 'class' ? ($input['class_id'] ?? null) : null;
         $input['section_id'] = $input['audience'] === 'section' ? ($input['section_id'] ?? null) : null;
         unset($input['template_id']);
-        [$recipients, $skipped] = $this->audience->preview($user, $input);
+        [$recipients] = $this->audience->preview($user, $input);
         $token = (string) Str::uuid();
         $request->session()->put('communication.preview', [
             'owner' => $user->id, 'academy' => $user->academy_id, 'token' => $token, 'date' => now()->addMinutes(15)->timestamp,
             'digest' => $this->digest($recipients), 'draft' => $input,
         ]);
 
-        return response()->view('communication.preview', ['draft' => $input, 'recipients' => $recipients, 'skipped' => $skipped, 'token' => $token])
-            ->header('Cache-Control', 'private, no-store');
+        return redirect()->route('communication.preview.show', [], 303);
+    }
+
+    public function showPreview(Request $request)
+    {
+        $user = $request->user();
+        $preview = $this->currentPreview($request, $user);
+        if (! $preview) {
+            return redirect()->route('communication.index')
+                ->withErrors(['token' => 'Create a new preview before confirming.']);
+        }
+
+        $draft = $preview['draft'];
+        $this->authorizeChannel($user, $draft['channel']);
+        [$recipients, $skipped] = $this->audience->preview($user, $draft);
+        if (! hash_equals($preview['digest'], $this->digest($recipients))) {
+            $request->session()->forget('communication.preview');
+
+            return redirect()->route('communication.index')
+                ->withErrors(['audience' => 'Recipients or rendered content changed. Preview again before sending.']);
+        }
+
+        return response()->view('communication.preview', [
+            'draft' => $draft, 'recipients' => $recipients, 'skipped' => $skipped,
+            'token' => $preview['token'], 'gatewayReady' => $this->delivery->configured(),
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    private function currentPreview(Request $request, User $user): ?array
+    {
+        $preview = $request->session()->get('communication.preview');
+
+        return $preview && $preview['owner'] === $user->id && $preview['academy'] === $user->academy_id
+            && $preview['date'] >= now()->timestamp ? $preview : null;
     }
 
     public function confirm(Request $request)
@@ -85,9 +117,8 @@ final class CommunicationController extends Controller
         if ($existing) {
             return redirect()->route('communication.show', $existing->id);
         }
-        $preview = $request->session()->get('communication.preview');
-        if (! $preview || $preview['owner'] !== $user->id || $preview['academy'] !== $user->academy_id
-            || ! hash_equals($preview['token'], $input['token']) || $preview['date'] < now()->timestamp) {
+        $preview = $this->currentPreview($request, $user);
+        if (! $preview || ! hash_equals($preview['token'], $input['token'])) {
             throw ValidationException::withMessages(['token' => 'Preview again before confirming. The previous preview is no longer current.']);
         }
         $draft = $preview['draft'];

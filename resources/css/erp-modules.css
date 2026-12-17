@@ -1,4 +1,58 @@
 @media screen {
+    .erp-module-page {
+        --portal-success: #176641;
+        --portal-danger: #aa2941;
+        --portal-warning: #815605;
+        --portal-action: #0f6c61;
+    }
+
+    .dark .erp-module-page {
+        --portal-success: #a6edb6;
+        --portal-danger: #ffc1c3;
+        --portal-warning: #ffe2a5;
+        --portal-action: #137669;
+    }
+
+    .erp-module-page .portal-eyebrow {
+        margin-bottom: .35rem;
+        color: var(--dash-accent);
+        font-size: .71rem;
+        font-weight: 760;
+        letter-spacing: .11em;
+        text-transform: uppercase;
+    }
+
+    .erp-module-page .portal-content :is(.portal-table-scroll, .overflow-x-auto) {
+        overscroll-behavior-inline: contain;
+    }
+
+    .erp-module-page .portal-tools {
+        gap: .45rem;
+    }
+
+    .erp-module-page .portal-tools a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 2.75rem;
+        padding: .42rem .7rem;
+        border: 1px solid var(--dash-line);
+        border-radius: .55rem;
+        background: var(--dash-surface);
+        color: var(--dash-ink);
+        font-size: .84rem;
+        font-weight: 640;
+        text-decoration: none;
+    }
+
+    .erp-module-page .portal-tools a:hover {
+        background: var(--dash-inset);
+        color: var(--dash-accent);
+    }
+
+    .erp-module-page .portal-content :is(.text-red-200, .text-red-300) {
+        color: var(--portal-danger);
+    }
+
     .erp-module-page .exam-filters {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
@@ -44,11 +98,11 @@
     }
 
     .erp-module-page .portal-content {
-        --portal-divider: rgb(190 231 229 / 17%);
-        --portal-surface: rgb(9 29 38 / 57%);
-        --portal-field: #122d37;
+        --portal-divider: var(--dash-line);
+        --portal-surface: var(--dash-surface);
+        --portal-field: var(--dash-surface);
         min-width: 0;
-        margin-top: clamp(2rem, 4.4vw, 4rem);
+        margin-top: 0;
     }
 
     .erp-module-page .portal-header {
@@ -57,12 +111,12 @@
 
     .erp-module-page .portal-heading {
         color: var(--dash-ink);
-        font-size: clamp(2.1rem, 4.5vw, 4rem);
-        font-weight: 500;
+        font-size: clamp(1.65rem, 3vw, 2.65rem);
+        font-weight: 750;
         letter-spacing: -.052em;
         line-height: 1.05;
         overflow-wrap: anywhere;
-        animation: dashboard-enter .6s var(--dash-ease) both;
+
     }
 
     .erp-module-page .portal-toolbar {
@@ -87,16 +141,14 @@
     .erp-module-page .portal-panel {
         min-width: 0;
         border: 1px solid var(--portal-divider);
-        border-radius: 1.25rem;
-        background: linear-gradient(145deg, rgb(173 233 225 / 10%), rgb(121 183 192 / 6%)), var(--portal-surface);
-        box-shadow: inset 0 1px 0 rgb(235 255 252 / 6%);
-        backdrop-filter: blur(16px) saturate(120%);
+        border-radius: .85rem;
+        background: var(--portal-surface);
     }
 
     .erp-module-page .portal-inset {
         border-color: var(--portal-divider);
         border-radius: .8rem;
-        background: rgb(9 27 35 / 47%);
+        background: var(--dash-inset);
     }
 
     .erp-module-page .portal-content :is(.divide-gray-100, .divide-gray-200, .dark\:divide-gray-700, .dark\:divide-gray-800) > * + * {
@@ -130,19 +182,19 @@
     .erp-module-page .portal-content a:hover:is(
         .text-blue-600, .text-blue-700, .dark\:text-blue-400, .text-purple-600, .text-gray-600, .dark\:text-gray-400
     ) {
-        color: #d9fff4;
+        color: var(--dash-accent);
     }
 
     .erp-module-page .portal-content :is(.text-green-500, .text-green-600, .text-green-700, .text-green-800, .dark\:text-green-300, .dark\:text-green-400) {
-        color: #a6edb6;
+        color: var(--portal-success);
     }
 
     .erp-module-page .portal-content :is(.text-red-500, .text-red-600, .text-red-700, .text-red-800, .dark\:text-red-300, .dark\:text-red-400) {
-        color: #ffc1c3;
+        color: var(--portal-danger);
     }
 
     .erp-module-page .portal-content :is(.text-yellow-700, .text-yellow-800, .dark\:text-yellow-300, .text-amber-700) {
-        color: #ffe2a5;
+        color: var(--portal-warning);
     }
 
     .erp-module-page .portal-content :is(.bg-blue-50, .bg-blue-100, .bg-purple-50, .dark\:bg-blue-950\/30, .dark\:bg-purple-950\/40) {
@@ -192,20 +244,20 @@
     }
 
     .erp-module-page .portal-content :is(input, textarea)::placeholder {
-        color: #95b5b7;
+        color: var(--dash-muted);
         opacity: 1;
     }
 
     .erp-module-page .portal-content :is(input, select, textarea):focus {
         border-color: var(--dash-accent);
-        outline: 2px solid rgb(156 244 220 / 33%);
+        outline: 2px solid color-mix(in srgb, var(--dash-accent) 32%, transparent);
         outline-offset: 2px;
         box-shadow: none;
     }
 
     .erp-module-page .portal-content select {
         padding-inline-end: 2rem;
-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23b6cfce'%3E%3Cpath d='m5 8 5 5 5-5' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23677d76'%3E%3Cpath d='m5 8 5 5 5-5' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
     }
 
     .erp-module-page .portal-content input[type='file'] {
@@ -214,7 +266,7 @@
 
     .erp-module-page .portal-content input[type='file']::file-selector-button {
         border: 0;
-        background: #244950;
+        background: var(--dash-inset);
         color: var(--dash-ink);
         padding: .55rem .7rem;
         margin-inline-end: .65rem;
@@ -222,15 +274,15 @@
     }
 
     .erp-module-page .portal-content :is(input[type='checkbox'], input[type='radio']) {
-        border-color: rgb(179 222 220 / 44%);
-        background-color: #122d37;
-        color: #66d1b7;
-        accent-color: #66d1b7;
+        border-color: var(--dash-muted);
+        background-color: var(--dash-surface);
+        color: var(--portal-action);
+        accent-color: var(--portal-action);
     }
 
     .erp-module-page .portal-content :is(input[type='checkbox'], input[type='radio']):checked {
-        border-color: #66d1b7;
-        background-color: #237a6e;
+        border-color: var(--portal-action);
+        background-color: var(--portal-action);
     }
 
     .erp-module-page .portal-content .portal-action {
@@ -248,32 +300,32 @@
     }
 
     .erp-module-page .portal-content .portal-action-primary {
-        background: #9cf4dc;
-        color: #082923;
+        background: var(--portal-action);
+        color: #fff;
     }
 
     .erp-module-page .portal-content .portal-action-primary:hover {
-        background: #c1f9ea;
+        background: #0a554e;
     }
 
     .erp-module-page .portal-content .portal-action-secondary {
         border-color: var(--portal-divider);
-        background: rgb(169 229 222 / 12%);
+        background: var(--dash-inset);
         color: var(--dash-ink);
     }
 
     .erp-module-page .portal-content .portal-action-secondary:hover {
-        background: rgb(169 229 222 / 22%);
+        background: color-mix(in srgb, var(--dash-accent) 14%, var(--dash-surface));
     }
 
     .erp-module-page .portal-content .portal-action-danger {
         border-color: rgb(255 157 164 / 32%);
-        background: #6a3540;
+        background: #a12439;
         color: #fff0ef;
     }
 
     .erp-module-page .portal-content .portal-action-danger:hover {
-        background: #884551;
+        background: #881b2e;
     }
 
     .erp-module-page .portal-content :is(.portal-action, button, input, select, textarea):disabled {
@@ -285,7 +337,7 @@
         min-width: 0;
         overflow-x: auto;
         scrollbar-width: thin;
-        scrollbar-color: rgb(180 228 218 / 38%) transparent;
+        scrollbar-color: var(--dash-muted) transparent;
     }
 
     .erp-module-page .portal-content table {
@@ -295,7 +347,7 @@
     }
 
     .erp-module-page .portal-content thead {
-        background: #17353f;
+        background: var(--dash-inset);
         color: var(--dash-muted);
         font-size: .72rem;
         letter-spacing: .055em;
@@ -308,7 +360,7 @@
     .erp-module-page .portal-content .portal-dialog-surface {
         border: 1px solid var(--portal-divider);
         border-radius: 1.2rem;
-        background: #18363f;
+        background: var(--dash-surface);
         color: var(--dash-ink);
     }
 
@@ -360,7 +412,7 @@
         border: 1px solid var(--portal-divider);
         border-radius: .9rem;
         padding: 1rem;
-        background: rgb(9 27 35 / 44%);
+        background: var(--dash-inset);
         transition: border-color .18s ease;
     }
 
@@ -413,11 +465,11 @@
     }
 
     .erp-module-page .portal-content .academy-action-quiet:hover {
-        background: rgb(169 229 222 / 12%);
+        background: var(--dash-inset);
     }
 
     .erp-module-page .portal-content .academy-action-delete {
-        color: #ffc1c3;
+        color: var(--portal-danger);
     }
 
     .erp-module-page .portal-content .academy-action-delete:hover {
@@ -484,7 +536,7 @@
 
     @media (max-width: 540px) {
         .erp-module-page .portal-content {
-            margin-top: 1.75rem;
+            margin-top: 0;
         }
 
         .erp-module-page .portal-content .portal-panel {

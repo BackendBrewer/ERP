@@ -6,6 +6,7 @@ use App\Services\FeeLedger;
 use App\Services\FeeReminderDelivery;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -74,6 +75,60 @@ final class FeeOfficeController extends Controller
             'approved' => $rows->filter(fn ($row) => $row['eligible'])->mapWithKeys(fn ($row) => [$row['invoice'] => $row['fingerprint']])->all(),
         ]);
         return response()->view('fees.reminder-preview', compact('rows', 'token'))->header('Cache-Control', 'private, no-store');
+    }
+
+    public function whatsAppPreview(Request $request, FeeReminderDelivery $delivery)
+    {
+        $data = $request->validate(['invoice_ids' => 'required|array|list|min:1|max:30', 'invoice_ids.*' => 'required|integer|distinct|min:1']);
+        $academyId = (int) $request->user()->academy_id;
+        $expires = now()->addMinutes(15);
+        $rows = collect($data['invoice_ids'])->map(function ($invoice) use ($academyId, $request, $expires, $delivery) {
+            $row = $delivery->candidate($academyId, (int) $invoice);
+            abort_if($row === null, 404);
+            $contact = $this->whatsAppNumber($row['recipient']);
+            $row['draft'] = $this->whatsAppText($row['period']);
+            $row['reason'] ??= $contact === null ? 'Use a valid Pakistani mobile number or include the international country code.' : null;
+            $row['open_url'] = $row['reason'] === null ? URL::temporarySignedRoute('fees.reminders.whatsapp.open', $expires, [
+                'invoice' => $invoice, 'actor' => $request->user()->id, 'snapshot' => $row['fingerprint'],
+            ]) : null;
+
+            return $row;
+        });
+
+        return response()->view('fees.whatsapp-preview', compact('rows'))
+            ->header('Cache-Control', 'private, no-store')->header('Referrer-Policy', 'no-referrer');
+    }
+
+    public function openWhatsApp(Request $request, FeeReminderDelivery $delivery, int $invoice)
+    {
+        abort_unless($request->query('actor') === (string) $request->user()->id, 403);
+        $row = $delivery->candidate((int) $request->user()->academy_id, $invoice);
+        abort_if($row === null, 404);
+        $contact = $this->whatsAppNumber($row['recipient']);
+        if (! $row['eligible'] || $contact === null || ! hash_equals($row['fingerprint'], (string) $request->query('snapshot'))) {
+            return redirect()->route('fees.index', ['overdue' => 1])
+                ->withErrors(['whatsapp' => 'This bill or phone number changed. Select the bill and preview the draft again.']);
+        }
+
+        return redirect()->away('https://wa.me/'.$contact.'?text='.rawurlencode($this->whatsAppText($row['period'])))
+            ->header('Cache-Control', 'private, no-store')->header('Referrer-Policy', 'no-referrer');
+    }
+
+    private function whatsAppNumber(string $phone): ?string
+    {
+        if (preg_match('/\A03[0-9]{9}\z/', $phone)) {
+            return '92'.substr($phone, 1);
+        }
+        if (preg_match('/\A923[0-9]{9}\z/', $phone)) {
+            return $phone;
+        }
+
+        return preg_match('/\A(?:\+|00)([1-9][0-9]{9,14})\z/', $phone, $matches) ? $matches[1] : null;
+    }
+
+    private function whatsAppText(string $period): string
+    {
+        return 'Assalam o alaikum, a fee reminder for '.$period.'. Please contact the academy office if you have questions. Thank you.';
     }
 
     public function sendReminders(Request $request, FeeReminderDelivery $delivery)

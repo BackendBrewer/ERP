@@ -1,52 +1,31 @@
-<x-guest-layout>
-    <form method="POST" action="{{ route('register') }}">
+<x-guest-layout title="Create your account" description="Enter your details to set up your academy access.">
+    <form method="POST" action="{{ route('register') }}" class="entry-auth-form">
         @csrf
-
-        <!-- Name -->
-        <div>
-            <x-input-label for="name" :value="__('Name')" />
-            <x-text-input id="name" class="block mt-1 w-full" type="text" name="name" :value="old('name')" required autofocus autocomplete="name" />
-            <x-input-error :messages="$errors->get('name')" class="mt-2" />
+        <div class="entry-field">
+            <label for="name">{{ __('Name') }}</label>
+            <input id="name" type="text" name="name" value="{{ old('name') }}" required autocomplete="name"
+                @if($errors->has('name')) aria-invalid="true" aria-describedby="name-error" @endif>
+            <x-input-error id="name-error" :messages="$errors->get('name')" />
         </div>
-
-        <!-- Email Address -->
-        <div class="mt-4">
-            <x-input-label for="email" :value="__('Email')" />
-            <x-text-input id="email" class="block mt-1 w-full" type="email" name="email" :value="old('email')" required autocomplete="username" />
-            <x-input-error :messages="$errors->get('email')" class="mt-2" />
+        <div class="entry-field">
+            <label for="email">{{ __('Email') }}</label>
+            <input id="email" type="email" name="email" value="{{ old('email') }}" required autocomplete="username"
+                @if($errors->has('email')) aria-invalid="true" aria-describedby="email-error" @endif>
+            <x-input-error id="email-error" :messages="$errors->get('email')" />
         </div>
-
-        <!-- Password -->
-        <div class="mt-4">
-            <x-input-label for="password" :value="__('Password')" />
-
-            <x-text-input id="password" class="block mt-1 w-full"
-                            type="password"
-                            name="password"
-                            required autocomplete="new-password" />
-
-            <x-input-error :messages="$errors->get('password')" class="mt-2" />
+        <div class="entry-field">
+            <label for="password">{{ __('Password') }}</label>
+            <input id="password" type="password" name="password" required autocomplete="new-password"
+                @if($errors->has('password')) aria-invalid="true" aria-describedby="password-error" @endif>
+            <x-input-error id="password-error" :messages="$errors->get('password')" />
         </div>
-
-        <!-- Confirm Password -->
-        <div class="mt-4">
-            <x-input-label for="password_confirmation" :value="__('Confirm Password')" />
-
-            <x-text-input id="password_confirmation" class="block mt-1 w-full"
-                            type="password"
-                            name="password_confirmation" required autocomplete="new-password" />
-
-            <x-input-error :messages="$errors->get('password_confirmation')" class="mt-2" />
+        <div class="entry-field">
+            <label for="password_confirmation">{{ __('Confirm Password') }}</label>
+            <input id="password_confirmation" type="password" name="password_confirmation" required autocomplete="new-password"
+                @if($errors->has('password_confirmation')) aria-invalid="true" aria-describedby="password_confirmation-error" @endif>
+            <x-input-error id="password_confirmation-error" :messages="$errors->get('password_confirmation')" />
         </div>
-
-        <div class="flex items-center justify-end mt-4">
-            <a class="underline text-sm text-gray-600 hover:text-gray-900 rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500" href="{{ route('login') }}">
-                {{ __('Already registered?') }}
-            </a>
-
-            <x-primary-button class="ms-4">
-                {{ __('Register') }}
-            </x-primary-button>
-        </div>
+        <button type="submit" class="entry-button entry-button-primary entry-submit">{{ __('Register') }}</button>
     </form>
+    <p class="entry-auth-help"><a class="entry-text-link" href="{{ route('login') }}">{{ __('Already registered?') }}</a></p>
 </x-guest-layout>

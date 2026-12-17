@@ -202,6 +202,56 @@ class AcademicSessionsFeesTest extends TestCase
         $this->assertCount(1, $keys->unique());
     }
 
+    public function test_whatsapp_fee_drafts_open_manually_without_sending_and_recheck_permissions_and_balance(): void
+    {
+        $this->withoutVite();
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-17 12:00:00', config('app.report_timezone')));
+        \Illuminate\Support\Facades\Http::fake();
+        \Illuminate\Support\Facades\Queue::fake();
+
+        [$principal, $class, $section, $student] = $this->academyFixture();
+        [$other] = $this->academyFixture();
+        $student->update(['mobile' => '0300-1234567']);
+        $clerk = User::factory()->create(['academy_id' => $principal->academy_id]);
+        $clerk->givePermissionTo(\Spatie\Permission\Models\Permission::findOrCreate('view fee'));
+
+        $this->actingAs($principal)->post(route('academic-sessions.store'), $this->sessionInput())->assertSessionHasNoErrors();
+        $this->post(route('fees.issue'), ['academic_class_id' => $class->id, 'section_id' => $section->id, 'month' => '2026-12', 'due_on' => '2026-12-05'])
+            ->assertSessionHasNoErrors();
+        $bill = DB::table('fee_invoices')->sole();
+        $input = ['invoice_ids' => [$bill->id]];
+        $previewRoute = route('fees.reminders.whatsapp.preview');
+
+        $this->actingAs($clerk)->post($previewRoute, $input)->assertForbidden();
+        $this->actingAs($other)->post($previewRoute, $input)->assertNotFound();
+        $this->actingAs($principal)->get(route('fees.index', ['overdue' => 1]))->assertOk()->assertSee('Preview WhatsApp drafts');
+        $preview = $this->post($previewRoute, $input)->assertOk()->assertSee('Open in WhatsApp')
+            ->assertSee('Number ending in 4567')->assertDontSee('0300-1234567')->assertDontSee('https://wa.me/');
+        $row = $preview->viewData('rows')->sole();
+        $link = $row['open_url'];
+        $this->get(route('fees.reminders.whatsapp.open', $bill->id))->assertForbidden();
+        $this->actingAs($other)->get($link)->assertForbidden();
+        $this->actingAs($principal)->get($link)->assertRedirect('https://wa.me/923001234567?text='.rawurlencode($row['draft']))
+            ->assertHeader('Referrer-Policy', 'no-referrer');
+        $this->assertStringNotContainsString($student->name, $row['draft']);
+        $this->assertStringNotContainsString('PKR', $row['draft']);
+
+        $student->update(['mobile' => '1234567890']);
+        $this->post($previewRoute, $input)->assertOk()->assertSee('No draft link')->assertDontSee('Open in WhatsApp');
+        $this->get($link)->assertRedirect(route('fees.index', ['overdue' => 1]));
+        $student->update(['mobile' => '0300-1234567']);
+        $this->post(route('fees.pay', $bill->id), ['request_id' => (string) Str::uuid(), 'method' => 'cash', 'amount' => '2450.50'])
+            ->assertSessionHasNoErrors();
+        $this->get($link)->assertRedirect(route('fees.index', ['overdue' => 1]));
+        $this->post($previewRoute, $input)->assertOk()->assertSee('Paid')->assertDontSee('Open in WhatsApp');
+        $this->travel(16)->minutes();
+        $this->get($link)->assertForbidden();
+
+        $this->assertDatabaseCount('fee_reminders', 0);
+        \Illuminate\Support\Facades\Http::assertNothingSent();
+        \Illuminate\Support\Facades\Queue::assertNothingPushed();
+    }
+
     public function test_student_office_reports_filter_dates_and_do_not_cross_academies(): void
     {
         $this->withoutVite();

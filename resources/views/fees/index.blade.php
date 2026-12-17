@@ -9,7 +9,7 @@
         </ul>
     @endif
 
-    <nav class="mb-4 flex flex-wrap gap-4" aria-label="Fee tools">
+    <nav class="portal-tools mb-4 flex flex-wrap" aria-label="Fee tools">
         <a class="underline" href="#cashier">Search bills</a>
         <a class="underline" href="#bulk-challans">Print section challans</a>
         <a class="underline" href="{{ route('fees.index', ['overdue' => 1]) }}#cashier">Overdue bills</a>
@@ -92,7 +92,8 @@
             @if(request()->boolean('overdue') && $invoices->isNotEmpty())
                 <form id="fee-reminder-selection" method="POST" action="{{ route('fees.reminders.preview') }}" class="mb-4">
                     @csrf
-                    <button type="submit" class="portal-action portal-action-secondary px-3 py-2">Preview reminders for selected bills</button>
+                    <button type="submit" class="portal-action portal-action-secondary px-3 py-2">Preview SMS reminders</button>
+                    <button type="submit" formaction="{{ route('fees.reminders.whatsapp.preview') }}" class="portal-action portal-action-secondary px-3 py-2">Preview WhatsApp drafts</button>
                 </form>
             @endif
         @endcan

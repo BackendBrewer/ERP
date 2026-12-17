@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" class="dashboard-symbols" aria-hidden="true">
     <defs>
+        <symbol id="dashboard-icon-theme" viewBox="0 0 24 24"><path d="M20 15.8A9 9 0 0 1 8.2 4a9 9 0 1 0 11.8 11.8Z"/></symbol>
         <symbol id="dashboard-icon-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></symbol>
         <symbol id="dashboard-icon-building" viewBox="0 0 24 24"><path d="M3 9h18L12 3 3 9Zm2 3v6m5-6v6m4-6v6m5-6v6M3 21h18"/></symbol>
         <symbol id="dashboard-icon-graduation" viewBox="0 0 24 24"><path d="m2 9 10-5 10 5-10 5L2 9Zm4 2v5c3 3 9 3 12 0v-5m4-2v7"/></symbol>
