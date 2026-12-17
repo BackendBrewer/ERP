@@ -279,10 +279,22 @@ class AcademicSessionsFeesTest extends TestCase
         $this->get(route('students.admissions-report', ['from' => '2026-03-01', 'to' => '2026-03-31', 'pdf' => 1]))
             ->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->get(route('students.admissions-report', ['class_id' => $otherClass->id]))->assertSessionHasErrors('class_id');
+        $archived = $student->replicate();
+        $archived->name = 'Former Student';
+        $archived->roll_number = '454545';
+        $archived->status = 'Pass out';
+        $archived->save();
+        $student->update(['photo' => 'student_photos/IdCardTest.png']);
         $this->get(route('students.id-cards', ['section_id' => $section->id]))->assertOk()
             ->assertSee('Visible Academy Student')->assertSee('Late Intake Student')->assertDontSee('Other Academy Student')
-            ->assertDontSee('03000000000');
-        $this->get(route('students.id-cards', $student->id))->assertOk()->assertSee('Visible Academy Student')->assertDontSee('Late Intake Student');
+            ->assertDontSee('03000000000')->assertDontSee('Former Student')
+            ->assertSee(route('photos.students', $student->id))
+            ->assertDontSee('student_photos/IdCardTest.png', false)
+            ->assertSee('Print / Save PDF');
+        $this->get(route('students.id-cards', $student->id))->assertOk()
+            ->assertSee('Visible Academy Student')->assertDontSee('Late Intake Student')
+            ->assertSee(route('students.show', $student->id));
+        $this->get(route('students.id-cards', $archived->id))->assertNotFound();
         $this->get(route('students.id-cards', $foreignStudent->id))->assertNotFound();
         $this->get(route('students.id-cards', ['section_id' => $foreignSection->id]))->assertSessionHasErrors('section_id');
     }

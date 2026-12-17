@@ -52,12 +52,15 @@ final class StudentOfficeReportController extends Controller
         abort_unless($academy, 403);
         $input = $request->validate(['section_id' => ['nullable', 'integer', Rule::exists('sections', 'id')->where(fn ($query) =>
             $query->whereIn('academic_class_id', DB::table('academic_classes')->where('academy_id', $academy->id)->select('id')))]]);
-        $sections = Section::whereHas('academicClass', fn ($query) => $query->where('academy_id', $academy->id))
-            ->with('academicClass:id,name')->orderBy('name')->get(['id', 'academic_class_id', 'name']);
+        $sections = $student === null
+            ? Section::whereHas('academicClass', fn ($query) => $query->where('academy_id', $academy->id))
+                ->with('academicClass:id,name')->get(['id', 'academic_class_id', 'name'])
+                ->sortBy([['academicClass.name', 'asc'], ['name', 'asc']])
+            : collect();
         $cards = collect();
         if ($student !== null || isset($input['section_id'])) {
             $query = Student::withPlacementDetails($academy->id)->where('academy_id', $academy->id)->where('status', 'Active');
-            $columns = ['id', 'name', 'roll_number', 'academic_class_id', 'section_id'];
+            $columns = ['id', 'name', 'roll_number', 'academic_class_id', 'section_id', 'photo'];
             $cards = $student !== null ? collect([$query->findOrFail($student, $columns)])
                 : $query->where('section_id', $input['section_id'])->orderBy('roll_number')->limit(251)->get($columns);
             if ($cards->count() > 250) {
