@@ -31,6 +31,18 @@ final class FeeLedger
         return sprintf('RCPT-%08d', $id);
     }
 
+    public function dashboardTotals(int $academy, string $date): array
+    {
+        $collected = DB::table('fee_payments as p')
+            ->join('fee_invoices as i', 'i.id', '=', 'p.fee_invoice_id')
+            ->where('i.academy_id', $academy)->where('p.received_on', $date)->sum('p.amount_minor');
+
+        $overdue = DB::query()->fromSub($this->invoices($academy)->where('i.due_on', '<', $date), 'overdue_fees')
+            ->whereRaw('amount_minor > paid_minor + credit_minor')->count();
+
+        return [(int) $collected, $overdue];
+    }
+
     public function invoices(int $academy): Builder
     {
         return DB::table('fee_invoices as i')->where('i.academy_id', $academy)

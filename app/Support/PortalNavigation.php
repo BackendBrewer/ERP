@@ -6,6 +6,66 @@ use App\Models\User;
 
 class PortalNavigation
 {
+    public static function grouped(array $navigation): array
+    {
+        if ($navigation === []) {
+            return [];
+        }
+
+        $groups = [
+            'Admissions' => ['add-user', ['admission.create', 'inquiries.index']],
+            'Students' => ['students', ['students.find', 'students.index', 'coordinator.students.index', 'students.admissions-report', 'students.id-cards', 'students.passOut', 'students.struckOff']],
+            'Fees' => ['book', ['fees.index', 'fees.reminders.history']],
+            'Attendance & Leave' => ['calendar', ['attendance.students', 'teacher.attendance.index', 'coordinator.attendance.index', 'attendance.report', 'attendance.proofread', 'leaves.index']],
+            'Exams & Results' => ['check', ['examinations.index']],
+            'Communication' => ['message', ['communication.index', 'teacher.announcements.index', 'announcements.index']],
+            'Academy Setup' => ['gear', ['classes.index', 'subjects.index', 'academic-sessions.index', 'settings.academy']],
+            'Staff & HR' => ['users', ['hr.index']],
+        ];
+
+        $links = array_column(array_slice($navigation, 1), null, 0);
+        $menu = [$navigation[0]];
+        foreach ($groups as $label => [$icon, $targets]) {
+            $children = [];
+            foreach ($targets as $target) {
+                if (! isset($links[$target])) {
+                    continue;
+                }
+                [, $childLabel, , $active] = $links[$target];
+                array_push($children, ...($links[$target][4] ?? [[$target, $childLabel, $active]]));
+                unset($links[$target]);
+            }
+            if ($children) {
+                $patterns = array_merge(...array_map(fn (array $child) => (array) $child[2], $children));
+                $menu[] = [$children[0][0], $label, $icon, $patterns, $children];
+            }
+        }
+
+        return [...$menu, ...array_values($links)];
+    }
+
+    public static function quickActions(array $navigation, array $shortcuts): array
+    {
+        $available = array_column($navigation, null, 0);
+        $daily = match ($navigation[0][0]) {
+            'principal.dashboard' => ['admission.create', 'fees.index', 'attendance.students', 'inquiries.index'],
+            'coordinator.reception_dashboard' => ['inquiries.index', 'admission.create', 'fees.index', 'students.find'],
+            'vc.dashboard' => ['attendance.students', 'attendance.report', 'examinations.index', 'leaves.index'],
+            'teacher.dashboard' => ['teacher.attendance.index', 'teacher.announcements.index', 'announcements.index'],
+            'coordinator.class_dashboard' => ['coordinator.attendance.index', 'coordinator.students.index', 'attendance.report', 'examinations.index'],
+            default => [],
+        };
+
+        $actions = [];
+        foreach (array_unique([...$daily, ...$shortcuts]) as $target) {
+            if (isset($available[$target])) {
+                $actions[] = $available[$target];
+            }
+        }
+
+        return $actions;
+    }
+
     public static function for(User $user): array
     {
         $items = [[$user->dashboardRoute(), 'Dashboard', 'grid', $user->dashboardRoute()]];
@@ -29,6 +89,8 @@ class PortalNavigation
             'view students' => [
                 ['students.find', 'Find Student', 'search', 'students.find'],
                 ['students.index', 'Students Directory', 'students', ['students.index', 'students.show', 'students.edit', 'students.create']],
+                ['students.admissions-report', 'Admissions Report', 'calendar', 'students.admissions-report'],
+                ['students.id-cards', 'Student ID Cards', 'students', 'students.id-cards'],
                 ['students.passOut', 'Pass Out Students', 'students', 'students.passOut'],
                 ['students.struckOff', 'Struck Off Students', 'students', 'students.struckOff'],
             ],
@@ -53,7 +115,10 @@ class PortalNavigation
         }
 
         if ($user->can('view fee')) {
-            $items[] = ['fees.index', 'Fees & Cash Closing', 'book', 'fees.*'];
+            $items[] = ['fees.index', 'Fees & Cash Closing', 'book', ['fees.index', 'fees.show', 'fees.print', 'fees.receipt', 'fees.bulk-print']];
+            if ($user->can('send sms')) {
+                $items[] = ['fees.reminders.history', 'Fee Reminder History', 'message', 'fees.reminders.*'];
+            }
         }
 
         if ($user->can('manage settings')) {

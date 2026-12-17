@@ -143,7 +143,7 @@
         @include('fees.heads')
     @endcan
 
-    <section class="portal-panel p-5">
+    <section class="portal-panel p-5" id="daily-closing">
         <h2 class="mb-3 text-lg font-semibold">Daily closing</h2>
         <form method="GET" class="mb-3 flex flex-wrap items-end gap-3">
             <label>Closing date <input class="mt-1 block" name="closing_on" type="date" value="{{ $closingOn }}" required></label>

@@ -48,6 +48,11 @@ class AcademicSessionsFeesTest extends TestCase
         $this->get(route('fees.show', $invoice->id))->assertOk()->assertSee('PKR 2,000.25');
         $this->get(route('fees.index', ['month' => '2026-12', 'dues' => 1]))->assertOk()->assertSee('PKR 2,000.25')
             ->assertSee('Total received: PKR 450.25');
+        $this->get(route('principal.dashboard'))->assertOk()
+            ->assertViewHas('metrics', fn (array $metrics) => array_column($metrics, 1, 0)["Today's fee collections"] === 'PKR 450.25');
+        $this->actingAs($other[0])->get(route('principal.dashboard'))->assertOk()
+            ->assertViewHas('metrics', fn (array $metrics) => array_column($metrics, 1, 0)["Today's fee collections"] === 'PKR 0.00');
+        $this->actingAs($principal);
 
         $this->post(route('fees.credits.store', $invoice->id), ['amount' => '100.00', 'reason' => 'Approved concession request'])
             ->assertRedirect()->assertSessionHasNoErrors();
@@ -158,6 +163,8 @@ class AcademicSessionsFeesTest extends TestCase
         $this->get(route('fees.receipt', [$bills[0]->id, $receipts[0]->id]))->assertOk()->assertSee('PKR 2,000.00');
         $this->get(route('fees.index', ['month' => '2026-12', 'section_id' => $section->id, 'closing_on' => '2026-12-17']))
             ->assertOk()->assertSee('PKR 3,250.00')->assertSee('Total received: PKR 2,750.00');
+        $this->get(route('principal.dashboard'))->assertOk()
+            ->assertViewHas('metrics', fn (array $metrics) => array_column($metrics, 1, 0)['Overdue fee bills'] === 2);
         $this->post(route('fees.issue'), [...$issue, 'month' => '2026-11', 'due_on' => '2026-11-10'])->assertSessionHasNoErrors();
         $this->get(route('fees.show', $bills[1]->id))->assertOk()
             ->assertSee('This bill outstanding')->assertSee('PKR 1,250.00')

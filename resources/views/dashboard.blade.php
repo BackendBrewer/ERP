@@ -1,9 +1,9 @@
 <x-dashboard.shell :user="$user" :navigation="$navigation" :title="$title" :today="$today">
     @php
-        $actions = array_values(array_filter($navigation, fn ($item) => in_array($item[0], $shortcuts, true)));
+        $actions = \App\Support\PortalNavigation::quickActions($navigation, $shortcuts);
         $primaryAction = $actions[0] ?? null;
+        $secondaryActions = array_slice($actions, 1, 5);
         $hasMain = $trend || $assignments || $activity || (!$metrics && !$summary);
-        $hasRail = $summary || $actions;
     @endphp
 
     <div class="dashboard-grid">
@@ -20,20 +20,47 @@
             @endif
         </header>
 
+        @if($secondaryActions)
+            <section class="dashboard-work" aria-labelledby="dashboard-work-heading">
+                <div class="dashboard-work-heading">
+                    <h2 id="dashboard-work-heading">Quick actions</h2>
+                    <p>Open a daily task without searching the sidebar.</p>
+                </div>
+                <div class="dashboard-work-links">
+                    @foreach($secondaryActions as [$target, $label, $icon])
+                        <a href="{{ route($target) }}">
+                            <span class="dashboard-icon-box"><x-dashboard.icon :name="$icon" /></span>
+                            <span>{{ $label }}</span>
+                            <x-dashboard.icon name="arrow" />
+                        </a>
+                    @endforeach
+                </div>
+            </section>
+        @endif
+
         @if($metrics)
             <section class="dashboard-metrics" aria-label="Key metrics">
-                @foreach($metrics as [$label, $value, $icon])
-                    <div class="dashboard-metric">
+                @foreach($metrics as $metric)
+                    @php([$label, $value, $icon] = $metric)
+                    @if(isset($metric[3]))
+                        <a class="dashboard-metric dashboard-metric-link" href="{{ $metric[3] }}">
+                    @else
+                        <div class="dashboard-metric">
+                    @endif
                         <span class="dashboard-icon-box"><x-dashboard.icon :name="$icon" /></span>
-                        <strong>{{ number_format($value) }}</strong>
-                        <span>{{ $label }}</span>
-                    </div>
+                        <strong>{{ is_int($value) ? number_format($value) : $value }}</strong>
+                        <span>{{ $label }} @if(isset($metric[3]))<x-dashboard.icon name="arrow" />@endif</span>
+                    @if(isset($metric[3]))
+                        </a>
+                    @else
+                        </div>
+                    @endif
                 @endforeach
             </section>
         @endif
 
-        @if($hasMain || $hasRail)
-            <div @class(['dashboard-sections', 'has-rail' => $hasMain && $hasRail])>
+        @if($hasMain || $summary)
+            <div @class(['dashboard-sections', 'has-rail' => $hasMain && $summary])>
                 @if($hasMain)
                     <div class="dashboard-main">
                         @if($trend)<x-dashboard-trend :trend="$trend" />@endif
@@ -48,32 +75,16 @@
                     </div>
                 @endif
 
-                @if($hasRail)
-                    <aside class="dashboard-rail" aria-label="Highlights and shortcuts">
-                        @if($summary)
-                            <x-dashboard.card class="dashboard-summary">
-                                <div class="dashboard-summary-heading">
-                                    <h2>{{ $summary[0] }}</h2>
-                                    <span class="dashboard-icon-box"><x-dashboard.icon :name="$summary[3]" /></span>
-                                </div>
-                                <strong>{{ $summary[1] }}</strong>
-                                <p>{{ $summary[2] }}</p>
-                            </x-dashboard.card>
-                        @endif
-                        @if($actions)
-                            <x-dashboard.card>
-                                <h2>Quick actions</h2>
-                                <div class="dashboard-actions">
-                                    @foreach($actions as [$target, $label, $icon])
-                                        <a href="{{ route($target) }}">
-                                            <span class="dashboard-icon-box"><x-dashboard.icon :name="$icon" /></span>
-                                            <span>{{ $label }}</span>
-                                            <x-dashboard.icon name="arrow" />
-                                        </a>
-                                    @endforeach
-                                </div>
-                            </x-dashboard.card>
-                        @endif
+                @if($summary)
+                    <aside class="dashboard-rail" aria-label="Highlights">
+                        <x-dashboard.card class="dashboard-summary">
+                            <div class="dashboard-summary-heading">
+                                <h2>{{ $summary[0] }}</h2>
+                                <span class="dashboard-icon-box"><x-dashboard.icon :name="$summary[3]" /></span>
+                            </div>
+                            <strong>{{ $summary[1] }}</strong>
+                            <p>{{ $summary[2] }}</p>
+                        </x-dashboard.card>
                     </aside>
                 @endif
             </div>

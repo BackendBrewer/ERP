@@ -71,6 +71,33 @@ class DashboardTest extends TestCase
         $this->get(route($route))->assertRedirect(route('login'));
     }
 
+    public function test_workflow_sidebar_and_dashboard_only_show_actions_the_role_can_open(): void
+    {
+        $this->withoutVite();
+        $academy = Academy::create(['name' => 'Navigation Academy']);
+        $principal = User::factory()->create(['academy_id' => $academy->id]);
+        $principal->assignRole(Role::findOrCreate('Principal'));
+        $principal->givePermissionTo(Permission::findOrCreate('manage admissions'), Permission::findOrCreate('view fee'));
+
+        $this->actingAs($principal)->get(route('principal.dashboard'))
+            ->assertOk()->assertSee('Quick actions')->assertSee('Admissions')->assertSee('Fees &amp; Cash Closing', false)
+            ->assertSee(route('fees.index'))->assertSee(route('fees.reminders.history'));
+        $this->get(route('fees.index'))->assertOk()
+            ->assertSee('class="dashboard-nav-group is-current" open', false)
+            ->assertSee('aria-current="page"', false);
+
+        $reception = User::factory()->create(['academy_id' => $academy->id]);
+        $reception->assignRole(Role::findOrCreate('Reception Coordinator'));
+        $reception->givePermissionTo(Permission::findOrCreate('view inquiries'));
+        $this->actingAs($reception)->get(route('coordinator.reception_dashboard'))
+            ->assertOk()->assertSee(route('inquiries.index'))
+            ->assertDontSee(route('fees.index'))->assertDontSee(route('admission.create'))->assertDontSee(route('hr.index'));
+
+        $reception->givePermissionTo(Permission::findOrCreate('view fee'));
+        $this->get(route('coordinator.reception_dashboard'))->assertOk()
+            ->assertSee(route('fees.index'))->assertDontSee(route('fees.reminders.history'));
+    }
+
     public function test_platform_registrations_and_academy_widgets_use_their_own_scope(): void
     {
         $this->withoutVite();

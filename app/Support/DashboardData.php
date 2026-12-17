@@ -9,6 +9,7 @@ use App\Models\Attendance;
 use App\Models\Leave;
 use App\Models\Student;
 use App\Models\User;
+use App\Services\FeeLedger;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as Query;
@@ -16,6 +17,8 @@ use Illuminate\Support\Facades\DB;
 
 class DashboardData
 {
+    public function __construct(private readonly FeeLedger $fees) {}
+
     public function forRoute(User $user, string $route): array
     {
         $title = match ($route) {
@@ -138,6 +141,13 @@ class DashboardData
             } else {
                 $metrics[] = ['Pending inquiries', $pending, 'inbox'];
             }
+        }
+
+        if ($user->can('view fee')) {
+            $reportDate = CarbonImmutable::now(config('app.report_timezone'))->toDateString();
+            [$collected, $overdue] = $this->fees->dashboardTotals($academyId, $reportDate);
+            $metrics[] = ["Today's fee collections", FeeLedger::display($collected), 'book', route('fees.index', ['closing_on' => $reportDate]).'#daily-closing'];
+            $metrics[] = ['Overdue fee bills', $overdue, 'calendar', route('fees.index', ['overdue' => 1]).'#cashier'];
         }
 
         if (! $reception) {
