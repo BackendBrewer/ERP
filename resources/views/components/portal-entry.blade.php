@@ -21,7 +21,7 @@
     @endif
     <link rel="icon" type="image/svg+xml" href="{{ asset('msz-mark.svg') }}">
     <title>{{ $title }} | {{ $brand }}</title>
-    @vite('resources/css/app.css')
+    @vite('resources/css/erp-entry.css')
 </head>
 <body class="entry-page">
     <x-dashboard.symbols />

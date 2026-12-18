@@ -7,6 +7,7 @@ use App\Models\Attendance;
 use App\Models\Student;
 use App\Models\AcademicClass;
 use App\Models\Leave;
+use App\Support\StudentCardVerification;
 use Illuminate\Http\Client\Pool;
 use Illuminate\Http\Client\Response;
 use Illuminate\Http\Request;
@@ -76,18 +77,45 @@ class StudentAttendanceController extends Controller
     public function scan(Request $request)
     {
         $data = $request->validate(['std_id' => 'required|digits:6'], [], ['std_id' => 'Std. ID']);
+        $message = $this->checkIn($request, 'roll_number', $data['std_id'], 'std_id');
+
+        return back()->with('scan_success', $message);
+    }
+
+    public function scanCard(Request $request, StudentCardVerification $cards)
+    {
+        $data = $request->validate(['card_qr' => ['required', 'string', 'max:512']]);
+        $studentId = $cards->studentIdForAcademy($data['card_qr'], (int) $request->user()->academy_id);
+
+        if ($studentId === null) {
+            throw ValidationException::withMessages(['card_qr' => 'Not a valid student card for this academy.']);
+        }
+
+        $message = $this->checkIn($request, 'id', $studentId, 'card_qr');
+
+        return $request->expectsJson()
+            ? response()->json(['message' => $message])
+            : back()->with('qr_success', $message);
+    }
+
+    private function checkIn(Request $request, string $lookup, string|int $value, string $field): string
+    {
         $user = $request->user();
         $now = now(config('app.report_timezone'));
         $date = $now->toDateString();
         $time = $now->format('H:i:s');
 
-        $message = DB::transaction(function () use ($user, $data, $date, $time) {
-            $student = Student::where('academy_id', $user->academy_id)->where('roll_number', $data['std_id'])
+        return DB::transaction(function () use ($user, $lookup, $value, $field, $date, $time) {
+            $student = Student::where('academy_id', $user->academy_id)->where($lookup, $value)
                 ->where('status', 'Active')->where('attendance_start_date', '<', Carbon::parse($date)->addDay()->toDateString())
                 ->whereHas('academicClass', fn ($query) => $query->where('academy_id', $user->academy_id))
                 ->lockForUpdate()->first();
             if (!$student) {
-                throw ValidationException::withMessages(['std_id' => 'No eligible student was found for this Std. ID.']);
+                throw ValidationException::withMessages([
+                    $field => $field === 'card_qr'
+                        ? 'This card does not belong to an eligible student for today.'
+                        : 'No eligible student was found for this Std. ID.',
+                ]);
             }
 
             $attendance = Attendance::where('student_id', $student->id)->onDay($date)->lockForUpdate()->first()
@@ -111,8 +139,6 @@ class StudentAttendanceController extends Controller
 
             return "$studentName marked $status at {$time}.";
         }, 3);
-
-        return back()->with('scan_success', $message);
     }
 
     // ==========================================

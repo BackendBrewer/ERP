@@ -43,6 +43,7 @@
 .entry-page .entry-header-action { grid-column: 3; justify-self: end; }
 .entry-page .entry-text-link { color: var(--entry-teal-ink); font-weight: 650; font-size: 0.9rem; text-decoration: underline; text-underline-offset: 0.19em; }
 .entry-page .entry-text-link:hover { color: var(--entry-ink); }
+.entry-page button.entry-text-link { padding: 0; border: 0; background: none; font-family: inherit; cursor: pointer; }
 
 .entry-page .entry-button { display: inline-flex; min-height: 2.88rem; align-items: center; justify-content: center; gap: 0.6rem; padding: 0.58rem 1rem; border: 1px solid transparent; border-radius: 0.55rem; font: 700 0.91rem / 1.22 system-ui, sans-serif; text-decoration: none; text-align: center; cursor: pointer; }
 .entry-page .entry-button-primary { color: var(--entry-white); background: var(--entry-teal-ink); }
@@ -64,7 +65,7 @@
 .entry-page .entry-preview-label { color: var(--entry-muted); font-size: 0.73rem; font-weight: 730; letter-spacing: 0.07em; text-transform: uppercase; }
 .entry-page .entry-preview h2 { margin-top: 0.32rem; font-size: clamp(1.3rem, 2.4vw, 1.62rem); letter-spacing: -0.035em; }
 .entry-page .entry-preview-badge { align-self: flex-start; max-width: 100%; border: 1px solid #c2d7ce; border-radius: 0.28rem; padding: 0.26rem 0.45rem; color: var(--entry-teal-ink); font-size: 0.69rem; font-weight: 700; background: #e5efe8; }
-.entry-page .entry-timeline { display: grid; gap: 0.52rem; list-style: none; padding: 0; margin-top: 1.12rem; }
+.entry-page .entry-timeline { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.52rem; list-style: none; padding: 0; margin-top: 1.12rem; }
 .entry-page .entry-timeline li { padding: 0.72rem; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 0.68rem; border: 1px solid var(--entry-rule); border-radius: 0.6rem; background: var(--entry-white); }
 .entry-page .entry-timeline-icon, .entry-page .entry-module-icon { width: 2.28rem; height: 2.28rem; display: grid; place-items: center; border-radius: 0.46rem; background: var(--entry-teal-pale); color: var(--entry-teal-ink); }
 .entry-page .entry-timeline h3 { font-size: 0.92rem; }
@@ -90,18 +91,18 @@
 .entry-page .entry-footer-brand { color: var(--entry-ink); font-size: 0.92rem; font-weight: 760; }
 .entry-page .entry-footer-inner a:last-child:not(:first-child) { margin-left: auto; color: var(--entry-teal-ink); font-weight: 690; }
 
-.entry-page .entry-auth-main { display: grid; align-items: center; justify-items: center; padding-block: clamp(1.7rem, 6vw, 4.4rem); }
+.entry-page .entry-auth-main { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; justify-items: center; padding-block: clamp(1.7rem, 6vw, 4.4rem); }
 .entry-page .entry-auth-split { width: min(100%, 58rem); display: grid; grid-template-columns: minmax(0, 1.07fr) minmax(0, 0.93fr); align-items: stretch; }
 .entry-page .entry-auth-card { min-width: 0; width: 100%; padding: clamp(1.4rem, 4.2vw, 3rem); border: 1px solid var(--entry-rule); border-radius: 1rem; background: var(--entry-white); }
 .entry-page .entry-auth-split .entry-auth-card { border-radius: 1rem 0 0 1rem; }
 .entry-page .entry-auth-single { max-width: 30rem; }
 .entry-page .entry-auth-card h1 { margin-top: 0.7rem; font-size: clamp(2rem, 4.35vw, 3.05rem); letter-spacing: -0.06em; }
 .entry-page .entry-auth-intro { margin-top: 0.48rem; color: var(--entry-muted); }
-.entry-page .entry-auth-form { display: grid; gap: 0.95rem; padding-top: 1.4rem; }
+.entry-page .entry-auth-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.95rem; padding-top: 1.4rem; }
 .entry-page .entry-auth-status { margin-top: 1rem; border-left: 3px solid var(--entry-teal); padding: 0.5rem 0.75rem; background: var(--entry-teal-pale); color: var(--entry-teal-ink); font-size: 0.87rem; }
-.entry-page .entry-field { display: grid; gap: 0.36rem; }
+.entry-page .entry-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.36rem; }
 .entry-page .entry-field label { color: var(--entry-ink); font-size: 0.87rem; font-weight: 700; }
-.entry-page .entry-field input { width: 100%; min-height: 2.82rem; border: 1px solid #aebdb6; border-radius: 0.45rem; padding: 0.5rem 0.66rem; background: var(--entry-white); color: var(--entry-ink); font-size: 1rem; }
+.entry-page .entry-field input { width: 100%; min-width: 0; min-height: 2.82rem; border: 1px solid #aebdb6; border-radius: 0.45rem; padding: 0.5rem 0.66rem; background: var(--entry-white); color: var(--entry-ink); font-size: 1rem; }
 .entry-page .entry-field input:focus { border-color: var(--entry-teal-ink); }
 .entry-page .entry-field input[aria-invalid="true"] { border-color: #ad3030; }
 .entry-page .entry-field ul { color: #a12424; font-size: 0.83rem; padding: 0; list-style: none; }
@@ -120,7 +121,7 @@
 .entry-page .entry-auth-aside li svg { color: #a7d6c5; }
 
 @media (max-width: 55rem) {
-    .entry-page .entry-hero { grid-template-columns: 1fr; gap: 1.8rem; }
+    .entry-page .entry-hero { grid-template-columns: minmax(0, 1fr); gap: 1.8rem; }
     .entry-page .entry-module-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
@@ -129,14 +130,14 @@
     .entry-page .entry-header-inner { min-height: 3.75rem; grid-template-columns: minmax(0, 1fr) auto; gap: 0.6rem; }
     .entry-page .entry-nav { display: none; }
     .entry-page .entry-header-action { grid-column: 2; }
-    .entry-page .entry-team { grid-template-columns: 1fr; }
-    .entry-page .entry-auth-split { max-width: 30rem; grid-template-columns: 1fr; }
+    .entry-page .entry-team { grid-template-columns: minmax(0, 1fr); }
+    .entry-page .entry-auth-split { max-width: 30rem; grid-template-columns: minmax(0, 1fr); }
     .entry-page .entry-auth-split .entry-auth-card { border-radius: 0.85rem; }
     .entry-page .entry-auth-aside { display: none; }
 }
 
 @media (max-width: 28rem) {
-    .entry-page .entry-module-grid { grid-template-columns: 1fr; }
+    .entry-page .entry-module-grid { grid-template-columns: minmax(0, 1fr); }
     .entry-page .entry-header-action svg { display: none; }
     .entry-page .entry-header-action.entry-button { padding-inline: 0.65rem; }
     .entry-page .entry-actions .entry-button { flex: 1 1 auto; }

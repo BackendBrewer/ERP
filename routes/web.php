@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AcademyController;
 use App\Http\Controllers\AssignedAttendanceController;
+use App\Http\Controllers\CoordinatorFaceAttendanceController;
 use App\Http\Controllers\AttendanceReportController;
 use App\Http\Controllers\ClassAnnouncementController;
 use App\Http\Controllers\CommunicationController;
@@ -104,6 +105,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     Route::middleware('role:Class Coordinator')->prefix('class_coordinator')->name('coordinator.')->group(function () {
+        Route::get('/attendance/face/{assignment}', [CoordinatorFaceAttendanceController::class, 'index'])
+            ->whereNumber('assignment')->name('attendance.face');
+        Route::get('/attendance/face/{assignment}/model/{file}', [CoordinatorFaceAttendanceController::class, 'model'])
+            ->whereNumber('assignment')->name('attendance.face.model');
+        Route::post('/attendance/face/{assignment}', [CoordinatorFaceAttendanceController::class, 'store'])
+            ->whereNumber('assignment')->middleware('throttle:90,1')->name('attendance.face.store');
         Route::get('/students', [CoordinatorStudentController::class, 'index'])->name('students.index');
         Route::get('/attendance', [AssignedAttendanceController::class, 'index'])->name('attendance.index');
         Route::post('/attendance', [AssignedAttendanceController::class, 'store'])->name('attendance.store');
@@ -132,6 +139,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
             Route::post('/hr/staff/{id}/rights', [HRController::class, 'updateRights'])
                 ->name('hr.staff.rights.update');
+
+            Route::get('/hr/face-attendance/access', [HRController::class, 'faceAttendanceAccess'])
+                ->middleware('role:Principal')->name('hr.face-attendance.index');
+            Route::patch('/hr/face-attendance/access/{id}', [HRController::class, 'updateFaceAttendanceAccess'])
+                ->middleware('role:Principal')->whereNumber('id')->name('hr.face-attendance.update');
+
+            Route::patch('/hr/staff/{id}/rights/face-attendance', [HRController::class, 'updateFaceAttendanceAccess'])
+                ->middleware('role:Principal')->whereNumber('id')->name('hr.staff.rights.face-attendance');
 
             Route::get('/hr/{id}/permissions', [HRController::class, 'permissions'])
                 ->name('hr.permissions');
@@ -266,6 +281,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/attendance/students', [StudentAttendanceController::class, 'index'])->name('attendance.students');
         Route::post('/attendance/students', [StudentAttendanceController::class, 'store'])->name('attendance.store');
         Route::post('/attendance/students/scan', [StudentAttendanceController::class, 'scan'])->name('attendance.scan');
+        Route::post('/attendance/students/scan-card', [StudentAttendanceController::class, 'scanCard'])
+            ->middleware(['academy', 'throttle:120,1'])->name('attendance.scan-card');
         Route::get('/attendance/proofread', [StudentAttendanceController::class, 'proofread'])->name('attendance.proofread');
         Route::post('/attendance/send-sms', [StudentAttendanceController::class, 'sendSms'])->middleware('throttle:10,1')->name('attendance.sendSms');
         Route::get('/leaves', [LeaveController::class, 'index'])->name('leaves.index');

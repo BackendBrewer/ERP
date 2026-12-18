@@ -286,7 +286,8 @@ class AcademicSessionsFeesTest extends TestCase
         $archived->save();
         $student->update(['photo' => 'student_photos/IdCardTest.png']);
         $this->get(route('students.id-cards', ['section_id' => $section->id]))->assertOk()
-            ->assertSee('Visible Academy Student')->assertSee('Late Intake Student')->assertDontSee('Other Academy Student')
+            ->assertSee('dashboard-sidebar')->assertSee('aria-current="page"', false)
+            ->assertSee('id-sheets')->assertSee('Visible Academy Student')->assertSee('Late Intake Student')->assertDontSee('Other Academy Student')
             ->assertDontSee('03000000000')->assertDontSee('Former Student')
             ->assertSee(route('photos.students', $student->id))
             ->assertDontSee('student_photos/IdCardTest.png', false)
@@ -341,6 +342,68 @@ class AcademicSessionsFeesTest extends TestCase
         $student->update(['status' => 'Active']);
         $principal->academy->update(['is_enabled' => false]);
         $this->get($verify)->assertNotFound()->assertDontSee('Test Academy');
+    }
+
+    public function test_staff_can_check_in_with_the_qr_on_a_printable_student_card(): void
+    {
+        $this->withoutVite();
+        $this->travelTo(now(config('app.report_timezone'))->setDate(2026, 12, 18)->setTime(9, 11));
+        [$principal, $class, , $student] = $this->academyFixture();
+        $class->update(['start_time' => '09:00:00', 'late_margin_minutes' => 10]);
+
+        $register = route('attendance.students');
+        $endpoint = route('attendance.scan-card');
+        $this->actingAs($principal)->get($register)
+            ->assertOk()->assertSee('Student ID card QR check-in')->assertSee('Start camera')->assertSee($endpoint)
+            ->assertHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+        $this->get(route('attendance.students', ['class_id' => $class->id]))
+            ->assertOk()->assertSee('Open QR check-in')->assertDontSee('Start camera')
+            ->assertHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+        $print = $this->get(route('students.id-cards', $student->id))->assertOk();
+        $card = ['card_qr' => $print->viewData('codes')[$student->id]['url']];
+
+        $this->postJson($endpoint, $card)->assertOk()
+            ->assertJsonPath('message', 'Demo Student (Std. ID 123456) marked Late at 09:11:00.');
+        $this->travel(15)->minutes();
+        $this->from($register)->post($endpoint, $card)
+            ->assertRedirect($register)->assertSessionHas('qr_success', 'Demo Student (Std. ID 123456) was already marked Late today.');
+        $this->assertDatabaseCount('attendances', 1);
+        $this->assertDatabaseHas('attendances', [
+            'student_id' => $student->id, 'academy_id' => $principal->academy_id,
+            'status' => 'Late', 'time_in' => '09:11:00', 'marked_by' => $principal->id,
+        ]);
+    }
+
+    public function test_qr_check_in_rejects_public_unauthorized_foreign_and_ineligible_cards(): void
+    {
+        $this->travelTo(now(config('app.report_timezone'))->setDate(2026, 12, 18)->setTime(9, 0));
+        [$principal, , , $student] = $this->academyFixture();
+        [, , , $foreign] = $this->academyFixture();
+        $cards = app(\App\Support\StudentCardVerification::class);
+        $valid = $cards->url($student->academy_id, $student->id);
+        $endpoint = route('attendance.scan-card');
+
+        $this->get(parse_url($valid, PHP_URL_PATH))->assertOk();
+        $this->postJson($endpoint, ['card_qr' => $valid])->assertUnauthorized();
+        $teacher = User::factory()->create(['academy_id' => $principal->academy_id]);
+        $teacher->assignRole(Role::findOrCreate('Teacher'));
+        $this->actingAs($teacher)->postJson($endpoint, ['card_qr' => $valid])->assertForbidden();
+
+        $this->actingAs($principal);
+        foreach ([
+            $cards->url($foreign->academy_id, $foreign->id),
+            substr($valid, 0, -1).($valid[-1] === 'A' ? 'B' : 'A'),
+            'https://example.test/?student=123456',
+            $valid.'?mark=yes',
+            '123456',
+        ] as $invalid) {
+            $this->postJson($endpoint, ['card_qr' => $invalid])->assertUnprocessable()->assertJsonValidationErrors('card_qr');
+        }
+        $student->update(['attendance_start_date' => now()->addDays(2)->toDateString()]);
+        $this->postJson($endpoint, ['card_qr' => $valid])->assertUnprocessable()->assertJsonValidationErrors('card_qr');
+        $student->update(['status' => 'Pass out', 'attendance_start_date' => '2026-01-01']);
+        $this->postJson($endpoint, ['card_qr' => $valid])->assertUnprocessable()->assertJsonValidationErrors('card_qr');
+        $this->assertDatabaseCount('attendances', 0);
     }
 
     private function sessionInput(): array

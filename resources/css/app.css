@@ -1,7 +1,12 @@
 @import './erp-platform.css';
 @import './erp-modules.css';
-@import './erp-entry.css';
+
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+[data-attendance-qr] [hidden],
+[data-face-attendance] [hidden] {
+    display: none !important;
+}

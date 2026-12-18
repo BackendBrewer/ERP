@@ -126,7 +126,7 @@ class StudentController extends Controller
     public function create()
     {
         $academyId = Auth::user()->academy_id;
-        $classes = AcademicClass::where('academy_id', $academyId)->get();
+        $classes = StudentDetails::admissionClasses($academyId);
         return view('admission.create', compact('classes'));
     }
 
@@ -160,10 +160,9 @@ class StudentController extends Controller
         
         // Student ka data fetch karein
         $student = Student::where('academy_id', $academyId)->findOrFail($id);
-        
-        // Classes load karein dropdowns ke liye
-        $classes = AcademicClass::where('academy_id', $academyId)->get();
-        
+
+        $classes = StudentDetails::admissionClasses($academyId);
+
         $listRoute = self::INACTIVE_LISTS[$student->status][0] ?? 'students.index';
 
         return view('admission.create', compact('student', 'classes', 'listRoute'));
@@ -186,13 +185,15 @@ class StudentController extends Controller
         if (($data['status'] ?? $student->status) !== 'Struck off' && (array_key_exists('struck_off_reason', $data) || $student->struck_off_reason !== null)) {
             $data['struck_off_reason'] = null;
         }
-        foreach (['admission_fee', 'tuition_fee', 'fee_adjustment', 'net_charges', 'admission_date', 'attendance_start_date', 'photo'] as $field) {
+        if ($class !== (int) $student->academic_class_id) {
+            $data['tuition_fee'] = AcademicClass::where('academy_id', $student->academy_id)->findOrFail($class)->defaultTuition();
+            $data['section_id'] ??= null;
+        }
+        $data = StudentDetails::withAdmissionCharges($data, $student);
+        foreach (['admission_fee', 'fee_adjustment', 'admission_date', 'attendance_start_date', 'photo'] as $field) {
             if (($data[$field] ?? null) === null) {
                 unset($data[$field]);
             }
-        }
-        if ($class !== (int) $student->academic_class_id) {
-            $data['section_id'] ??= null;
         }
         $oldPhoto = $student->photo;
         $newPhoto = $request->file('photo')?->store('student_photos', 'local');

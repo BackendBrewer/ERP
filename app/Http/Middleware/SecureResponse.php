@@ -15,9 +15,14 @@ class SecureResponse
         $headers->set('X-Content-Type-Options', 'nosniff');
         $headers->set('X-Frame-Options', 'DENY');
         $headers->set('Content-Security-Policy', "base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'");
-        $headers->set('Permissions-Policy', $request->routeIs('settings.academy')
-            ? 'camera=(), microphone=(), geolocation=(self)'
-            : 'camera=(), microphone=(), geolocation=()');
+        $camera = $response->isSuccessful() && (
+            ($request->routeIs('attendance.students') && !$request->filled('class_id'))
+            || $request->routeIs('coordinator.attendance.face')
+        )
+            ? '(self)'
+            : '()';
+        $location = $request->routeIs('settings.academy') ? '(self)' : '()';
+        $headers->set('Permissions-Policy', "camera={$camera}, microphone=(), geolocation={$location}");
         if (! $headers->has('Referrer-Policy')) {
             $headers->set('Referrer-Policy', 'same-origin');
         }

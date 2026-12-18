@@ -28,25 +28,17 @@ class AdmissionController extends Controller
         $groups = SubjectGroup::where('academic_class_id', $classId)
                               ->where('academy_id', $academyId)->orderBy('name')->get(['id', 'name']);
         
-        $className = $class->name;
-        $defaultFee = 0;
-        if (str_contains(strtolower($className), '9th') || str_contains(strtolower($className), '10th')) {
-            $defaultFee = 6000;
-        } elseif (str_contains(strtolower($className), '1st') || str_contains(strtolower($className), '2nd')) {
-            $defaultFee = 7000;
-        }
-
         return response()->json([
             'sections' => $sections,
             'groups' => $groups,
-            'defaultFee' => $defaultFee
+            'defaultFee' => $class->defaultTuition(),
         ]);
     }
 
     public function create(Request $request)
     {
         $academyId = Auth::user()->academy_id;
-        $classes = AcademicClass::where('academy_id', $academyId)->get();
+        $classes = StudentDetails::admissionClasses($academyId);
         
         $inquiry = null;
         
@@ -75,7 +67,10 @@ class AdmissionController extends Controller
         }
         $data['admission_date'] ??= today()->toDateString();
         $data['attendance_start_date'] ??= $data['admission_date'];
-        foreach (['admission_fee', 'tuition_fee', 'fee_adjustment', 'net_charges'] as $fee) {
+        $class = AcademicClass::where('academy_id', $academyId)->findOrFail($data['academic_class_id']);
+        $data['tuition_fee'] = $class->defaultTuition();
+        $data = StudentDetails::withAdmissionCharges($data);
+        foreach (['admission_fee', 'fee_adjustment'] as $fee) {
             if (($data[$fee] ?? null) === null) {
                 unset($data[$fee]);
             }

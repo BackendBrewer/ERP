@@ -16,7 +16,7 @@ class PortalNavigation
             'Admissions' => ['add-user', ['admission.create', 'inquiries.index']],
             'Students' => ['students', ['students.find', 'students.index', 'coordinator.students.index', 'students.admissions-report', 'students.id-cards', 'students.passOut', 'students.struckOff']],
             'Fees' => ['book', ['fees.index', 'fees.reminders.history']],
-            'Attendance & Leave' => ['calendar', ['attendance.students', 'teacher.attendance.index', 'coordinator.attendance.index', 'attendance.report', 'attendance.proofread', 'leaves.index']],
+            'Attendance & Leave' => ['calendar', ['attendance.students', 'teacher.attendance.index', 'coordinator.attendance.index', 'hr.face-attendance.index', 'attendance.report', 'attendance.proofread', 'leaves.index']],
             'Exams & Results' => ['check', ['examinations.index']],
             'Communication' => ['message', ['communication.index', 'teacher.announcements.index', 'announcements.index']],
             'Academy Setup' => ['gear', ['classes.index', 'subjects.index', 'academic-sessions.index', 'settings.academy']],
@@ -48,7 +48,7 @@ class PortalNavigation
     {
         $available = array_column($navigation, null, 0);
         $daily = match ($navigation[0][0]) {
-            'principal.dashboard' => ['admission.create', 'fees.index', 'attendance.students', 'inquiries.index'],
+            'principal.dashboard' => ['admission.create', 'fees.index', 'attendance.students', 'hr.face-attendance.index', 'inquiries.index'],
             'coordinator.reception_dashboard' => ['inquiries.index', 'admission.create', 'fees.index', 'students.find'],
             'vc.dashboard' => ['attendance.students', 'attendance.report', 'examinations.index', 'leaves.index'],
             'teacher.dashboard' => ['teacher.attendance.index', 'teacher.announcements.index', 'announcements.index'],
@@ -81,7 +81,7 @@ class PortalNavigation
         }
 
         $modules = [
-            'view staff' => [['hr.index', 'HR & Staff', 'users', 'hr.*']],
+            'view staff' => [['hr.index', 'HR & Staff', 'users', ['hr.index', 'hr.show', 'hr.edit', 'hr.staff.*', 'hr.permissions*']]],
             'view classes' => [['classes.index', 'Classes & Sections', 'layers', 'classes.*']],
             'view subjects' => [['subjects.index', 'Subjects', 'book', 'subjects.*']],
             'manage admissions' => [['admission.create', 'New Admission', 'add-user', 'admission.*']],
@@ -103,6 +103,10 @@ class PortalNavigation
         }
 
         $leadership = $user->hasAnyRole(['Principal', 'Vice Principal']);
+
+        if ($user->hasRole('Principal') && $user->can('view staff') && $user->can('manage permissions')) {
+            $items[] = ['hr.face-attendance.index', 'Face Attendance', 'check', 'hr.face-attendance.*'];
+        }
 
         if ($user->canManageAcademyAttendance()) {
             $items[] = ['attendance.students', 'Mark Attendance', 'check', 'attendance.students'];

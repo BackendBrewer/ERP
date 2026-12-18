@@ -113,8 +113,11 @@ class PortalModulesTest extends TestCase
         $academy = Academy::create(['name' => 'North Academy']);
         $otherAcademy = Academy::create(['name' => 'South Academy']);
         $class = AcademicClass::create(['academy_id' => $academy->id, 'name' => 'Year 8']);
-        $foreignClass = AcademicClass::create(['academy_id' => $otherAcademy->id, 'name' => 'Year 8']);
+        $foreignClass = AcademicClass::create(['academy_id' => $otherAcademy->id, 'name' => 'Outside Year 8']);
         $group = SubjectGroup::create(['academy_id' => $academy->id, 'academic_class_id' => $class->id, 'name' => 'Science']);
+        Section::create(['academic_class_id' => $class->id, 'name' => 'Local Section']);
+        Section::create(['academic_class_id' => $foreignClass->id, 'name' => 'Outside Section']);
+        SubjectGroup::create(['academy_id' => $otherAcademy->id, 'academic_class_id' => $class->id, 'name' => 'Mismatched Academy Group']);
         $reception = User::factory()->create(['academy_id' => $academy->id]);
         $reception->assignRole(Role::findOrCreate('Reception Coordinator'));
         $reception->givePermissionTo(Permission::findOrCreate('manage admissions'));
@@ -122,14 +125,22 @@ class PortalModulesTest extends TestCase
         $admissions = route('admission.create', ['inquiry_id' => $inquiry->id]);
 
         $this->actingAs($reception)->get($admissions)->assertOk()
+            ->assertSee('Local Section')->assertSee('Science')
+            ->assertDontSee('Outside Section')->assertDontSee('Outside Year 8')
+            ->assertDontSee('Mismatched Academy Group')
             ->assertSee('action="'.route('admission.store').'"', false)
             ->assertDontSee('name="roll_number"', false)
             ->assertDontSee('Back to Directory');
         $this->get(route('students.index'))->assertForbidden();
-        $this->getJson(route('admission.class-data', $class))->assertOk()->assertJsonPath('groups.0.id', $group->id);
+        $this->getJson(route('admission.class-data', $class))->assertOk()->assertJsonPath('groups.0.id', $group->id)
+            ->assertJsonPath('defaultFee', 4000);
+        foreach (['Pre-9th' => 4000, '9th Science' => 6000, 'Grade 10' => 6000, '1st Year' => 7000, 'Grade 12' => 7000] as $name => $fee) {
+            $feeClass = AcademicClass::create(['academy_id' => $academy->id, 'name' => $name]);
+            $this->getJson(route('admission.class-data', $feeClass))->assertOk()->assertJsonPath('defaultFee', $fee);
+        }
         $this->getJson(route('admission.class-data', $foreignClass))->assertNotFound();
 
-        $this->from($admissions)->post(route('admission.store'), [
+        $payload = [
             'roll_number' => 'REC2026',
             'academic_class_id' => $class->id,
             'subject_group_id' => $group->id,
@@ -141,9 +152,16 @@ class PortalModulesTest extends TestCase
             'mobile' => $inquiry->phone,
             'admission_date' => today()->toDateString(),
             'attendance_start_date' => today()->toDateString(),
+        ];
+
+        $this->from($admissions)->post(route('admission.store'), [
+            ...$payload, 'tuition_fee' => '2500.50', 'admission_fee' => '1000', 'fee_adjustment' => '500',
+            'net_charges' => '1',
         ])->assertRedirect($admissions)->assertSessionHas('success_roll');
 
         $stored = Student::where('academy_id', $academy->id)->sole();
+        $this->assertEquals(4000, $stored->tuition_fee);
+        $this->assertEquals(4500, $stored->net_charges);
         $this->assertMatchesRegularExpression('/^[0-9]{6}$/', $stored->roll_number);
         $this->assertSame($inquiry->name, $stored->name);
         $this->assertSame('Admitted', $inquiry->fresh()->status);
@@ -157,6 +175,11 @@ class PortalModulesTest extends TestCase
             ->assertDontSee('name="roll_number"', false);
         $this->patch(route('students.update', $stored), ['roll_number' => '999999'])->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame($stored->roll_number, $stored->fresh()->roll_number);
+        $this->assertEquals(4000, $stored->fresh()->tuition_fee);
+        $this->patch(route('students.update', $stored), ['tuition_fee' => '0', 'fee_adjustment' => '750'])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertEquals(4000, $stored->fresh()->tuition_fee);
+        $this->assertEquals(4250, $stored->fresh()->net_charges);
         $this->getJson(route('students.liveSearch', ['query' => $stored->roll_number]))
             ->assertOk()->assertJsonPath('0.name', $stored->name)->assertJsonPath('0.roll_number', $stored->roll_number);
         $this->get(route('students.index', ['search' => $stored->roll_number]))->assertOk()->assertSee($stored->name);

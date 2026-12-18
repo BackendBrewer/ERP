@@ -355,6 +355,100 @@ class DashboardTest extends TestCase
         ])->assertForbidden();
     }
 
+    public function test_face_pilot_is_disabled_by_default_and_limited_to_assigned_coordinators(): void
+    {
+        $this->withoutVite();
+        config(['attendance.face_pilot' => false]);
+        $this->travelTo(now(config('app.report_timezone'))->setTime(9, 11));
+        $academy = Academy::create(['name' => 'Face pilot test academy']);
+        [$class, $section, $group] = $this->classroom($academy, 'Year 8');
+        $class->update(['start_time' => '09:00:00', 'late_margin_minutes' => 10]);
+        $student = $this->student($academy, $class, $section, $group, '300001');
+        $other = Section::create(['academic_class_id' => $class->id, 'name' => 'Hidden section']);
+        $outOfSection = $this->student($academy, $class, $other, $group, '300002');
+        $coordinator = User::factory()->create(['academy_id' => $academy->id]);
+        $coordinator->assignRole(Role::findOrCreate('Class Coordinator'));
+        $coordinator->assignedSections()->attach($section->id, ['academic_class_id' => $class->id, 'can_mark_attendance' => true]);
+        $coordinator->assignedSections()->attach($other->id, ['academic_class_id' => $class->id, 'can_mark_attendance' => false]);
+        $assignments = DB::table('section_user')->where('user_id', $coordinator->id)->pluck('id', 'section_id');
+        $face = route('coordinator.attendance.face', $assignments[$section->id]);
+        $post = route('coordinator.attendance.face.store', $assignments[$section->id]);
+
+        $this->get($face)->assertRedirect(route('login'));
+        $this->actingAs($coordinator)->get($face)->assertNotFound();
+        $this->postJson($post, ['student_id' => $student->id, 'confirmed' => '1'])->assertNotFound();
+        config(['attendance.face_pilot' => true]);
+
+        $name = \App\Support\FaceAttendanceAccess::PERMISSION;
+        $roleOnly = \Spatie\Permission\Models\Permission::firstOrCreate(['name' => $name, 'guard_name' => 'web']);
+        Role::findByName('Class Coordinator')->givePermissionTo($roleOnly);
+        $grantRoute = route('hr.staff.rights.face-attendance', $coordinator->id);
+        $staffRights = route('hr.staff.rights', $coordinator->id);
+        $accessPage = route('hr.face-attendance.index');
+        $accessUpdate = route('hr.face-attendance.update', $coordinator->id);
+        $principal = User::factory()->create(['academy_id' => $academy->id]);
+        $principal->assignRole(Role::findOrCreate('Principal'));
+        $manager = User::factory()->create(['academy_id' => $academy->id]);
+        $manager->assignRole(Role::findOrCreate('Vice Principal'));
+        $manager->givePermissionTo(\Spatie\Permission\Models\Permission::findOrCreate('view staff'));
+        $manager->givePermissionTo(\Spatie\Permission\Models\Permission::findOrCreate('manage permissions'));
+
+        $this->get($face)->assertForbidden();
+        $this->get(route('coordinator.attendance.index'))->assertOk()->assertDontSee('Open face check-in');
+        $this->patchJson($grantRoute, ['face_attendance' => '1'])->assertForbidden();
+        $this->actingAs($manager)->get($staffRights)->assertOk()->assertDontSee('Grant Face Attendance Access');
+        $this->patchJson($grantRoute, ['face_attendance' => '1'])->assertForbidden();
+        $this->actingAs($principal)->get($staffRights)->assertOk()->assertSee('Grant Face Attendance Access');
+        $this->postJson(route('hr.staff.rights.update', $coordinator->id), ['permissions' => [$name]])
+            ->assertUnprocessable()->assertJsonValidationErrors('permissions.0');
+        $foreign = Academy::create(['name' => 'Different academy']);
+        $foreignCoordinator = User::factory()->create(['academy_id' => $foreign->id]);
+        $foreignCoordinator->assignRole(Role::findOrCreate('Class Coordinator'));
+        $this->patchJson(route('hr.staff.rights.face-attendance', $foreignCoordinator->id), ['face_attendance' => '1'])->assertNotFound();
+
+        $this->get(route('principal.dashboard'))->assertOk()
+            ->assertSeeInOrder(['Quick actions', $accessPage, 'Face Attendance']);
+        $this->get($accessPage)->assertOk()->assertSee($coordinator->name)->assertDontSee($foreignCoordinator->name)
+            ->assertSee('Grant Face Attendance Access')->assertDontSee('Remove Face Attendance Access');
+        $this->patchJson(route('hr.face-attendance.update', $foreignCoordinator->id), ['face_attendance' => '1'])->assertNotFound();
+        $this->actingAs($manager)->get($accessPage)->assertForbidden();
+        $this->get(route('vc.dashboard'))->assertOk()->assertDontSee($accessPage);
+        $this->patchJson($accessUpdate, ['face_attendance' => '1'])->assertForbidden();
+        $this->actingAs($principal)->patch($accessUpdate, ['face_attendance' => '1'])
+            ->assertRedirect(route('hr.face-attendance.index', ['page' => 1]));
+        $this->get($accessPage)->assertOk()->assertSee('Remove Face Attendance Access');
+        $this->get($staffRights)->assertOk()->assertSee('Remove Face Attendance Access');
+        $this->post(route('hr.staff.rights.update', $coordinator->id), [
+            'sections' => [$section->id => ['assigned' => '1', 'mark_attendance' => '1']],
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertNotNull(\App\Support\FaceAttendanceAccess::directGrant($coordinator));
+
+        $this->actingAs($coordinator)->get(route('coordinator.attendance.index'))->assertOk()->assertSee('Open face check-in');
+        $this->get($face)->assertOk()->assertSee('Coordinator station')->assertSee($student->name)->assertDontSee($outOfSection->name)
+            ->assertHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+        $this->get(route('coordinator.attendance.face', $assignments[$other->id]))->assertForbidden();
+        $this->get(route('coordinator.attendance.face.model', [$assignments[$section->id], 'age_gender_model.bin']))->assertNotFound();
+        $this->postJson($post, ['student_id' => $outOfSection->id, 'confirmed' => '1'])->assertForbidden();
+        $this->postJson($post, ['student_id' => $student->id])->assertUnprocessable()->assertJsonValidationErrors('confirmed');
+
+        $this->actingAs($principal)->get($face)->assertForbidden();
+        $this->actingAs($coordinator)->postJson($post, ['student_id' => $student->id, 'confirmed' => '1'])
+            ->assertOk()->assertJsonPath('message', "{$student->name} marked Late.");
+        $this->postJson($post, ['student_id' => $student->id, 'confirmed' => '1'])->assertOk()
+            ->assertJsonPath('message', "{$student->name} is already marked Late. Use the manual sheet to correct it.");
+        $this->assertDatabaseCount('attendances', 1);
+        $this->assertDatabaseHas('attendances', ['student_id' => $student->id, 'marked_by' => $coordinator->id, 'time_in' => '09:11:00']);
+
+        $this->actingAs($principal)->patch($grantRoute, ['face_attendance' => '0'])->assertRedirect($staffRights);
+        $this->get($accessPage)->assertOk()->assertSee('Grant Face Attendance Access')->assertDontSee('Remove Face Attendance Access');
+        $this->assertNull(\App\Support\FaceAttendanceAccess::directGrant($coordinator));
+        $this->actingAs($coordinator)->get($face)->assertForbidden();
+        $this->get(route('coordinator.attendance.face.model', [$assignments[$section->id], 'tiny_face_detector_model.bin']))
+            ->assertForbidden();
+        $this->postJson($post, ['student_id' => $student->id, 'confirmed' => '1'])->assertForbidden();
+        $this->get(route('coordinator.attendance.index'))->assertOk()->assertDontSee('Open face check-in');
+    }
+
     public function test_exam_marks_proofreading_publishing_and_reception_reports_follow_role_and_section(): void
     {
         $this->withoutVite();

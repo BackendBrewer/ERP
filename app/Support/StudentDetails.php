@@ -2,11 +2,25 @@
 
 namespace App\Support;
 
+use App\Models\AcademicClass;
 use App\Models\Student;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class StudentDetails
 {
+    public static function admissionClasses(int $academyId): Collection
+    {
+        return AcademicClass::query()->where('academy_id', $academyId)
+            ->with([
+                'sections' => fn ($query) => $query->select('id', 'academic_class_id', 'name')->orderBy('name')->orderBy('id'),
+                'subjectGroups' => fn ($query) => $query->select('id', 'academic_class_id', 'name')
+                    ->where('academy_id', $academyId)->orderBy('name')->orderBy('id'),
+            ])
+            ->get(['id', 'name']);
+    }
+
     public static function rules(int $academy, int $class, ?Student $student = null): array
     {
         $rfid = Rule::unique('students');
@@ -27,15 +41,31 @@ class StudentDetails
             'email' => 'nullable|email|max:255',
             'blood_group' => 'nullable|string|max:255',
             'rfid_card_number' => ['bail', 'nullable', 'string', 'max:255', $student ? $rfid->ignore($student) : $rfid],
-            'admission_fee' => 'nullable|numeric|between:0,99999999.99',
-            'tuition_fee' => 'nullable|numeric|between:0,99999999.99',
-            'fee_adjustment' => 'nullable|numeric|between:-99999999.99,99999999.99',
-            'net_charges' => 'nullable|numeric|between:0,99999999.99',
+            'admission_fee' => 'nullable|numeric|decimal:0,2|between:0,99999999.99',
+
+            'fee_adjustment' => 'nullable|numeric|decimal:0,2|between:-99999999.99,99999999.99',
             'admission_date' => 'nullable|date_format:Y-m-d',
             'attendance_start_date' => 'nullable|date_format:Y-m-d',
             'status' => 'sometimes|in:Active,Pass out,Struck off',
             'struck_off_reason' => 'nullable|string|max:1000',
             'photo' => 'nullable|image|max:5120|dimensions:max_width=4096,max_height=4096',
         ];
+    }
+
+    public static function withAdmissionCharges(array $data, ?Student $student = null): array
+    {
+        $fields = ['admission_fee', 'tuition_fee', 'fee_adjustment'];
+        if ($student && array_filter(array_intersect_key($data, array_flip($fields)), fn ($value) => $value !== null) === []) {
+            return $data;
+        }
+
+        $cents = fn (string $key): int => (int) round((float) ($data[$key] ?? $student?->{$key} ?? 0) * 100);
+        $net = max(0, $cents('admission_fee') + $cents('tuition_fee') - $cents('fee_adjustment'));
+        if ($net > 9_999_999_999) {
+            throw ValidationException::withMessages(['tuition_fee' => 'The total admission charges exceed the allowed amount.']);
+        }
+        $data['net_charges'] = number_format($net / 100, 2, '.', '');
+
+        return $data;
     }
 }

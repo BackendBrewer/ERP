@@ -22,6 +22,15 @@
             <button class="portal-action portal-action-primary px-4 py-2">Mark Attendance</button>
         </form>
 
+        @unless($class_id)
+            @include('attendance.students.qr-scanner')
+        @else
+            <p class="mb-4 text-sm">
+                <a class="underline" href="{{ route('attendance.students') }}">Open QR check-in</a>
+                before loading a class sheet. Reload the sheet after scanning to see the latest attendance.
+            </p>
+        @endunless
+
         <!-- Filter / Selection Section -->
         <div class="portal-panel p-6 mb-6">
             <h1 class="portal-heading">Daily Attendance Register</h1>

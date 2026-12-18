@@ -14,11 +14,16 @@
         <div class="portal-toolbar">
             <h1 class="portal-heading">HR & Staff</h1>
 
-            @if ($canCreateStaff)
-                <a href="#add-staff" class="portal-action portal-action-primary px-4 py-2 text-sm">
-                    Add Staff
-                </a>
-            @endif
+            <div class="portal-toolbar-actions">
+                @if ($canManageRights && auth()->user()->hasRole('Principal'))
+                    <a href="{{ route('hr.face-attendance.index') }}" class="portal-action portal-action-secondary px-4 py-2 text-sm">
+                        Face Attendance Access
+                    </a>
+                @endif
+                @if ($canCreateStaff)
+                    <a href="#add-staff" class="portal-action portal-action-primary px-4 py-2 text-sm">Add Staff</a>
+                @endif
+            </div>
         </div>
     </x-slot>
 

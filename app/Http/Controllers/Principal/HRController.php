@@ -3,10 +3,12 @@
 namespace App\Http\Controllers\Principal;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\CoordinatorFaceAttendanceController;
 use App\Models\AcademicClass;
 use App\Models\Section;
 use App\Models\Subject;
 use App\Models\User;
+use App\Support\FaceAttendanceAccess;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -130,12 +132,16 @@ class HRController extends Controller
         }
 
         $this->saveWithPhoto($photo, function () use ($user, $attributes, $role) {
+            User::whereKey($user->id)->lockForUpdate()->firstOrFail(['id']);
             $user->fill($attributes);
             if ($user->isDirty('email')) {
                 $user->email_verified_at = null;
             }
             $user->save();
             $user->syncRoles([$role]);
+            if ($role->name !== 'Class Coordinator' && ($grant = FaceAttendanceAccess::directGrant($user))) {
+                $user->revokePermissionTo($grant);
+            }
         });
         if ($photo && str_starts_with($oldPhoto ?? '', 'staff_photos/')) {
             Storage::disk('local')->delete($oldPhoto);
@@ -163,10 +169,61 @@ class HRController extends Controller
     public function updatePermissions(Request $request, $id)
     {
         $staff = $this->editableStaff($request->user(), $id);
-        $staff->syncPermissions($this->validatedPermissions($request));
+        $permissions = $this->validatedPermissions($request);
+
+        DB::transaction(function () use ($staff, $permissions) {
+            User::whereKey($staff->id)->lockForUpdate()->firstOrFail(['id']);
+            $this->syncGeneralPermissions($staff, $permissions);
+        });
 
         return redirect()->route('hr.index')
             ->with('success', 'Staff permissions updated successfully.');
+    }
+
+    public function faceAttendanceAccess(Request $request)
+    {
+        $actor = $request->user();
+        abort_unless($actor->hasRole('Principal'), 403);
+
+        $coordinators = $this->staffQuery($actor)->select(['users.id', 'users.name', 'users.is_active'])
+            ->whereHas('roles', fn ($query) => $query->where('name', 'Class Coordinator'))
+            ->withCount(['permissions as face_grants_count' => fn ($query) => $query
+                ->where('permissions.name', FaceAttendanceAccess::PERMISSION)
+                ->where('permissions.guard_name', 'web')])
+            ->orderBy('name')->orderBy('id')->paginate(30);
+
+        return view('hr.face-attendance', [
+            'coordinators' => $coordinators,
+            'pilotEnabled' => CoordinatorFaceAttendanceController::enabled(),
+        ]);
+    }
+
+    public function updateFaceAttendanceAccess(Request $request, int $id)
+    {
+        $actor = $request->user();
+        abort_unless($actor->hasRole('Principal'), 403);
+        $staff = $this->editableStaff($actor, $id);
+        abort_unless($staff->hasRole('Class Coordinator'), 403);
+        $data = $request->validate(['face_attendance' => ['required', 'boolean']]);
+        $granted = (bool) $data['face_attendance'];
+
+        DB::transaction(function () use ($staff, $granted) {
+            $coordinator = User::whereKey($staff->id)->where('academy_id', $staff->academy_id)
+                ->lockForUpdate()->firstOrFail();
+            abort_unless($coordinator->hasRole('Class Coordinator'), 403);
+
+            if ($granted) {
+                $coordinator->givePermissionTo(Permission::firstOrCreate(['name' => FaceAttendanceAccess::PERMISSION, 'guard_name' => 'web']));
+            } elseif ($grant = FaceAttendanceAccess::directGrant($coordinator)) {
+                $coordinator->revokePermissionTo($grant);
+            }
+        }, 3);
+
+        $response = $request->routeIs('hr.face-attendance.update')
+            ? redirect()->route('hr.face-attendance.index', ['page' => max(1, $request->integer('page', 1))])
+            : redirect()->route('hr.staff.rights', $staff->id);
+
+        return $response->with('success', $granted ? 'Face attendance access granted.' : 'Face attendance access removed.');
     }
 
     public function editRights(Request $request, $id)
@@ -241,7 +298,7 @@ class HRController extends Controller
 
         DB::transaction(function () use ($staff, $permissions, $teacher, $submitted, $sections) {
             User::whereKey($staff->id)->lockForUpdate()->firstOrFail(['id']);
-            $staff->syncPermissions($permissions);
+            $this->syncGeneralPermissions($staff, $permissions);
 
             if ($teacher) {
                 $staff->assignedSubjects()->detach();
@@ -308,7 +365,8 @@ class HRController extends Controller
 
         abort_if($staff->hasRole('Vice Principal') && ! $actor->hasRole('Principal'), 403);
         abort_unless(
-            $staff->getAllPermissions()->every(fn ($permission) => $actor->can($permission->name)),
+            $staff->getAllPermissions()->every(fn ($permission) => $permission->name === FaceAttendanceAccess::PERMISSION
+                || $actor->can($permission->name)),
             403
         );
 
@@ -344,9 +402,20 @@ class HRController extends Controller
                 ->every(fn ($permission) => $actor->can($permission->name)));
     }
 
+    private function syncGeneralPermissions(User $staff, array $permissions): void
+    {
+        // Generic staff rights must neither grant nor revoke this Principal-managed access.
+        if ($grant = FaceAttendanceAccess::directGrant($staff)) {
+            $permissions[] = $grant->name;
+        }
+
+        $staff->syncPermissions($permissions);
+    }
+
     private function grantablePermissions(User $actor): Collection
     {
         return Permission::where('guard_name', 'web')
+            ->where('name', '!=', FaceAttendanceAccess::PERMISSION)
             ->get()
             ->filter(fn ($permission) => $actor->can($permission->name));
     }

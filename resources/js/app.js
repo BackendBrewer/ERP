@@ -1,6 +1,17 @@
 
 
 import Alpine from 'alpinejs';
+import { initAttendanceQrScanner } from './attendance-qr';
+
+const attendanceQr = document.querySelector('[data-attendance-qr]');
+if (attendanceQr) initAttendanceQrScanner(attendanceQr);
+
+const faceAttendance = document.querySelector('[data-face-attendance]');
+if (faceAttendance) {
+    import('./face-attendance').then(({ initFaceAttendance }) => initFaceAttendance(faceAttendance)).catch(() => {
+        faceAttendance.querySelector('[data-face-status]').textContent = 'Face check-in could not load. Use the manual attendance sheet.';
+    });
+}
 
 window.Alpine = Alpine;
 

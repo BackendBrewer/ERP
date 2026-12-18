@@ -21,6 +21,7 @@
         }
     </script>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @stack('styles')
 </head>
 
 <body @class(['erp-dashboard', 'erp-module-page' => $module]) x-data="dashboardShell">

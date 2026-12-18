@@ -65,7 +65,7 @@ php artisan queue:work database --queue=fee-reminders --tries=1 --timeout=20
 
 Gateway acceptance does not confirm handset delivery. Run the acceptance tests with in-memory SQLite and HTTP fakes; do not send live parent SMS during setup.
 
-The Students Directory also includes Admissions by date (with a printable, date-filtered PDF) and printable section/student ID cards. Cards show the academy, student name, roll number, and class/section only; they do not implement a QR scanner.
+The Students Directory includes Admissions by date, printable student ID cards and QR check-in. For new admissions, the class determines monthly base tuition: PKR 4,000 below matric, PKR 6,000 for matric and PKR 7,000 for intermediate. A positive Fee Adjustment reduces the admission Net Charges, not recurring monthly invoices. Editing the same class preserves existing tuition; changing the class in Edit Student sets the new default without changing issued invoices.
 
 ## Communication
 
@@ -159,3 +159,20 @@ If you discover a security vulnerability within Laravel, please send an e-mail t
 ## License
 
 The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+
+### QR attendance from a student ID card
+
+Open **Attendance & Leave → Mark Attendance**, then select **Start camera** and allow access, take or choose a photo of the card, or paste the card's QR link. The front and rear camera choices are preferences; the browser uses an available camera if the preferred one is missing. Live camera access requires HTTPS or localhost and browser permission; for a phone using a plain HTTP LAN address, use the photo picker or the six-digit Std. ID. Photos and camera frames are decoded on the device. Existing academy-wide attendance permissions apply, and re-scanning on the same day does not replace the original check-in. The public card verification page never marks attendance. A QR identifies a student record, not the person holding the card: staff should check the printed name/photo as needed.
+
+### Coordinator face check-in pilot (off by default)
+
+Use only in a local test environment, after enabling ATTENDANCE_FACE_PILOT=true and running npm install and npm run build. From the Principal dashboard, open Face Attendance to grant or remove access for each Class Coordinator. The same controls are also available in HR → Advanced Rights. The coordinator also needs Mark Attendance on that assigned section. Removing the grant blocks the scanner and new check-ins without changing their other attendance rights. The coordinator must deliberately save a face reference and confirm a suggested match before today's attendance is recorded. The pilot does not include liveness detection or enroll from student profile photos. It is not intended for unattended or production use.
+
+The same signed-in coordinator must use the same browser, device, section and ERP URL to reuse references. Encrypted references stay in that browser and expire for use after 30 days; expired or out-of-section references are removed when the local list is read. Use the Remove or Clear controls (or clear the site's browser data) for immediate deletion. No camera frames or face reference are sent to the server. Only the confirmed student ID is sent; no enrollment migration is required. Use standard attendance when a match is absent, ambiguous, or unsuitable.
+
+
+### Before a live pilot
+
+- First confirm mocked SMS/WhatsApp tests pass. For a live test, use provider test credentials and a separately opted-in test handset, not a parent list. Keep tokens and the recipient in the local environment. Run php artisan whatsapp:test first for configuration only. Verify a sent test on the handset or with a verified delivery receipt; provider acceptance alone is not delivery.
+- Print one dummy student card on A4 at Actual size (100%). Scan it on the intended phone on a trusted connection. Check the public verification page, then staff check-in (including a repeat scan) and the photo-picker fallback if camera access is unavailable.
+- Test face check-in only as a supervised local pilot, using consenting adults and dummy students. Include different lighting, a non-match and a camera-permission denial; confirm manual attendance works as a fallback. Clear test references afterwards. Passing a simulated-camera check does not establish face-match accuracy.

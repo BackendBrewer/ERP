@@ -30,6 +30,30 @@
                 <a href="{{ route('hr.index') }}" class="text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 underline">&larr; Back to HR</a>
             </div>
 
+            @if(auth()->user()->hasRole('Principal') && $staff->hasRole('Class Coordinator'))
+                @php
+                    $faceAccess = \App\Support\FaceAttendanceAccess::directGrant($staff) !== null;
+                @endphp
+                <form action="{{ route('hr.staff.rights.face-attendance', $staff->id) }}" method="POST"
+                    class="portal-inset mb-6 flex flex-wrap items-center justify-between gap-3 border p-4">
+                    @csrf
+                    @method('PATCH')
+                    <input type="hidden" name="face_attendance" value="{{ $faceAccess ? 0 : 1 }}">
+                    <div>
+                        <h2 class="font-semibold">Face Attendance</h2>
+                        <p class="mt-1 text-sm text-gray-600">
+                            {{ $faceAccess ? 'Granted' : 'Not granted' }}. This coordinator can only use it in sections where Mark Attendance is enabled.
+                            @unless(\App\Http\Controllers\CoordinatorFaceAttendanceController::enabled())
+                                The face pilot is currently turned off.
+                            @endunless
+                        </p>
+                    </div>
+                    <button type="submit" class="portal-action portal-action-secondary px-4 py-2 text-sm">
+                        {{ $faceAccess ? 'Remove Face Attendance Access' : 'Grant Face Attendance Access' }}
+                    </button>
+                </form>
+            @endif
+
             <form action="{{ route('hr.staff.rights.update', $staff->id) }}" method="POST">
                 @csrf
 

@@ -5,6 +5,16 @@
 
     <x-assignment-feedback />
 
+    @if($routePrefix === 'coordinator.attendance'
+        && \App\Http\Controllers\CoordinatorFaceAttendanceController::enabled()
+        && \App\Support\FaceAttendanceAccess::grantedTo(auth()->user()))
+        <div class="portal-panel mb-5 flex flex-wrap items-center justify-between gap-3 p-4">
+            <p class="text-sm">Face check-in pilot for this assigned section. This always marks today's attendance.</p>
+            <a class="portal-action portal-action-secondary px-4 py-2 text-sm"
+                href="{{ route('coordinator.attendance.face', $assignment->id) }}">Open face check-in</a>
+        </div>
+    @endif
+
     <form method="GET" action="{{ route($routePrefix.'.index') }}" class="portal-panel mb-5 flex flex-wrap items-end gap-4 p-6">
         <label class="min-w-0 flex-1 text-sm font-medium">
             {{ isset($assignment->subject_id) ? 'Class, section and subject' : 'Class and section' }}

@@ -20,6 +20,24 @@ final class StudentCardVerification
         return hash_equals($this->proof($academy, $student), $proof);
     }
 
+    public function studentIdForAcademy(string $payload, int $academy): ?int
+    {
+        // The QR URL is only an envelope. Never navigate to it or fetch it.
+        $url = parse_url($payload);
+
+        if ($url === false || !in_array(strtolower($url['scheme'] ?? ''), ['http', 'https'], true)
+            || empty($url['host']) || isset($url['user']) || isset($url['pass']) || isset($url['query']) || isset($url['fragment'])
+            || !preg_match('~/v/([1-9][0-9]{0,17})/([1-9][0-9]{0,17})/([A-Za-z0-9_-]{22})\z~', $url['path'] ?? '', $parts)) {
+            return null;
+        }
+
+        $student = (int) $parts[2];
+
+        return (int) $parts[1] === $academy && $this->matches($academy, $student, $parts[3])
+            ? $student
+            : null;
+    }
+
     public function image(string $url): string
     {
         // Render the encoder's matrix as a vector, keeping its four-module quiet zone.

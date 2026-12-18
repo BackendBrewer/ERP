@@ -2,6 +2,10 @@
     @php
         $backRoute = auth()->user()->can('view students') ? ($listRoute ?? 'students.index') : auth()->user()->dashboardRoute();
         $storeRoute = request()->routeIs('admission.create') ? 'admission.store' : 'students.store';
+        $classOptions = $classes->mapWithKeys(fn ($class) => [$class->id => [
+            'sections' => $class->sections->map->only(['id', 'name'])->all(),
+            'groups' => $class->subjectGroups->map->only(['id', 'name'])->all(),
+        ]])->all();
     @endphp
     <div class="min-w-0">
         
@@ -53,7 +57,7 @@
                         <select id="class_id" name="academic_class_id" class="w-full bg-gray-100 dark:bg-gray-800 border-transparent rounded-md text-sm px-3 py-2.5" required>
                             <option value="">Select Class</option>
                             @foreach($classes as $class)
-                                <option value="{{ $class->id }}" {{ old('academic_class_id', $student->academic_class_id ?? $inquiry->academic_class_id ?? '') == $class->id ? 'selected' : '' }}>
+                                <option value="{{ $class->id }}" data-tuition="{{ $class->defaultTuition() }}" @selected(old('academic_class_id', $student->academic_class_id ?? $inquiry->academic_class_id ?? '') == $class->id)>
                                     {{ $class->name }}
                                 </option>
                             @endforeach
@@ -127,23 +131,24 @@
 
                     <div>
                         <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5">Admission Fee</label>
-                        <input type="number" id="admission_fee" name="admission_fee" value="{{ old('admission_fee', $student->admission_fee ?? '1000') }}" class="fee-input w-full bg-gray-100 dark:bg-gray-800 border-transparent rounded-md text-sm px-3 py-2.5">
+                        <input type="number" id="admission_fee" name="admission_fee" min="0" max="99999999.99" step="0.01" value="{{ old('admission_fee', $student->admission_fee ?? '1000') }}" class="fee-input w-full bg-gray-100 dark:bg-gray-800 border-transparent rounded-md text-sm px-3 py-2.5">
                     </div>
 
                     <div>
-                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5">Monthly Tuition Fee</label>
-                        <input type="number" id="tuition_fee" name="tuition_fee" value="{{ old('tuition_fee', $student->tuition_fee ?? '0') }}" readonly class="w-full bg-gray-100 dark:bg-gray-800 border-transparent rounded-md text-sm px-3 py-2.5 cursor-not-allowed">
+                        <label for="tuition_fee" class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5">Monthly Tuition Fee (PKR)</label>
+                        <input type="number" id="tuition_fee" value="{{ $student->tuition_fee ?? '' }}" readonly aria-describedby="tuition-help" class="w-full bg-gray-100 dark:bg-gray-800 border-transparent rounded-md text-sm px-3 py-2.5">
+                        <p id="tuition-help" class="mt-1 text-xs text-gray-600 dark:text-gray-300">Set by class. Use Fee Adjustment to reduce the admission total.</p>
                     </div>
 
                     <!-- ROW 5 -->
                     <div>
-                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5">Fee Adjustment</label>
-                        <input type="number" id="fee_adjustment" name="fee_adjustment" value="{{ old('fee_adjustment', $student->fee_adjustment ?? '0') }}" class="fee-input w-full bg-gray-100 dark:bg-gray-800 border-transparent rounded-md text-sm px-3 py-2.5">
+                        <label for="fee_adjustment" class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5">Fee Adjustment (PKR)</label>
+                        <input type="number" id="fee_adjustment" name="fee_adjustment" min="-99999999.99" max="99999999.99" step="0.01" value="{{ old('fee_adjustment', $student->fee_adjustment ?? '0') }}" class="fee-input w-full bg-gray-100 dark:bg-gray-800 border-transparent rounded-md text-sm px-3 py-2.5">
                     </div>
 
                     <div>
                         <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5">Net Charges</label>
-                        <input type="number" id="net_charges" name="net_charges" value="{{ old('net_charges', $student->net_charges ?? '0') }}" readonly class="w-full bg-gray-100 dark:bg-gray-800 border-transparent rounded-md text-sm px-3 py-2.5 cursor-not-allowed">
+                        <input type="number" id="net_charges" step="0.01" value="{{ old('net_charges', $student->net_charges ?? '0') }}" readonly class="w-full bg-gray-100 dark:bg-gray-800 border-transparent rounded-md text-sm px-3 py-2.5 cursor-not-allowed">
                     </div>
 
                     <div>
@@ -208,45 +213,39 @@
             const classSelect = document.getElementById('class_id');
             const sectionSelect = document.getElementById('section_id');
             const groupSelect = document.getElementById('group_id');
-            const feeInput = document.getElementById('tuition_fee');
-            
-            // 1. AJAX CALL ON CLASS CHANGE
-            const classUrl = @js(route('admission.class-data', ['id' => '__class__']));
-            let pending;
-            classSelect.addEventListener('change', async function() {
-                pending?.abort();
-                const load = pending = new AbortController();
-                sectionSelect.replaceChildren(new Option('Select Section', ''));
-                groupSelect.replaceChildren(new Option('Select Class Group', ''));
-                if (!this.value) return;
-                try {
-                    const response = await fetch(classUrl.replace('__class__', encodeURIComponent(this.value)), {signal: load.signal});
-                    if (!response.ok) throw new Error('Class options unavailable');
-                    const data = await response.json();
-                    if (load.signal.aborted) return;
-                    for (const [select, options] of [[sectionSelect, data.sections], [groupSelect, data.groups]]) {
-                        for (const option of options) {
-                            select.add(new Option(option.name, option.id, false, select.dataset.selected === String(option.id)));
-                        }
-                        delete select.dataset.selected;
-                    }
-                    @if(!isset($student))
-                        feeInput.value = data.defaultFee;
-                        calculateNetCharges();
-                    @endif
-                } catch (error) {
-                    if (!load.signal.aborted) groupSelect.options[0].text = 'Could not load class groups';
-                }
-            });
+            const tuition = document.getElementById('tuition_fee');
+            const originalClass = @js((string) ($student->academic_class_id ?? ''));
+            const originalTuition = tuition.value;
+            const netCharges = document.getElementById('net_charges');
 
-            // Auto-trigger AJAX call if class is already selected (For Edit Mode)
-            if(classSelect.value) {
-                classSelect.dispatchEvent(new Event('change'));
+            function refreshTuition() {
+                tuition.value = classSelect.value === originalClass
+                    ? originalTuition
+                    : (classSelect.selectedOptions[0]?.dataset.tuition ?? '');
+                calculateNetCharges();
             }
+
+            const classOptions = @js($classOptions);
+            function updateOptions(restoreSelection = false) {
+                const options = classOptions[classSelect.value];
+                for (const [select, placeholder, items] of [
+                    [sectionSelect, 'Select Section', options?.sections ?? []],
+                    [groupSelect, 'Select Class Group', options?.groups ?? []],
+                ]) {
+                    const selected = restoreSelection ? select.dataset.selected : '';
+                    const fragment = document.createDocumentFragment();
+                    fragment.append(new Option(placeholder, ''));
+                    for (const option of items) {
+                        fragment.append(new Option(option.name, option.id, false, selected === String(option.id)));
+                    }
+                    select.replaceChildren(fragment);
+                }
+                refreshTuition();
+            }
+            classSelect.addEventListener('change', () => updateOptions());
 
             // 2. FEE CALCULATION LOGIC
             const inputs = document.querySelectorAll('.fee-input');
-            const netCharges = document.getElementById('net_charges');
 
             function calculateNetCharges() {
                 let adm = parseFloat(document.getElementById('admission_fee').value) || 0;
@@ -254,15 +253,14 @@
                 let adj = parseFloat(document.getElementById('fee_adjustment').value) || 0;
                 
                 let net = adm + (fee - adj);
-                netCharges.value = net < 0 ? 0 : net; 
+                netCharges.value = Math.max(0, net).toFixed(2);
             }
 
             inputs.forEach(input => {
                 input.addEventListener('input', calculateNetCharges);
             });
             
-            // Initial call
-            calculateNetCharges();
+            updateOptions(true);
         });
     </script>
 </x-app-layout>
