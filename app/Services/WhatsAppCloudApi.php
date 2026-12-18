@@ -17,6 +17,17 @@ final class WhatsAppCloudApi
             && preg_match('/\A[a-z]{2,3}(?:_[A-Z]{2})?\z/', (string) config('services.whatsapp.test_language')) === 1;
     }
 
+    public function testSettingsFingerprint(): string
+    {
+        return hash_hmac('sha256', json_encode([
+            config('services.whatsapp.version'),
+            config('services.whatsapp.phone_number_id'),
+            config('services.whatsapp.test_recipient'),
+            config('services.whatsapp.test_template'),
+            config('services.whatsapp.test_language'),
+        ], JSON_THROW_ON_ERROR), (string) config('app.key'));
+    }
+
     public function testTemplate(): string
     {
         if (! $this->configured() || app()->environment('production')) {
@@ -45,6 +56,10 @@ final class WhatsAppCloudApi
         $id = $response->json('messages.0.id');
         if ($response->successful() && is_string($id) && str_starts_with($id, 'wamid.')) {
             return 'accepted';
+        }
+
+        if ($response->status() === 429 || in_array((int) $response->json('error.code'), [130429, 131056], true)) {
+            return 'rate_limited';
         }
 
         return $response->clientError() && $response->status() !== 408 ? 'rejected' : 'unknown';

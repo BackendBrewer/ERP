@@ -20,6 +20,33 @@ final class CommunicationDelivery
         return parse_url($url, PHP_URL_SCHEME) === 'https' && filled(parse_url($url, PHP_URL_HOST)) && filled(config('services.communication.token'));
     }
 
+    public function balanceEnabled(User $user): bool
+    {
+        $send = parse_url((string) config('services.communication.url'));
+        $balance = parse_url((string) config('services.communication.balance_url'));
+        return $this->configured() && $user->academy_id !== null
+            && (int) $user->academy_id === (int) config('services.communication.balance_academy_id')
+            && ($balance['scheme'] ?? null) === 'https' && isset($balance['host'], $send['host'])
+            && strcasecmp($balance['host'], $send['host']) === 0
+            && ($balance['port'] ?? 443) === ($send['port'] ?? 443)
+            && ! isset($balance['user']) && ! isset($balance['pass']);
+    }
+
+    public function availableCredits(User $user): ?int
+    {
+        if (! $this->balanceEnabled($user)) {
+            return null;
+        }
+        try {
+            $response = Http::withToken(config('services.communication.token'))->acceptJson()->withoutRedirecting()
+                ->connectTimeout(2)->timeout(4)->get(config('services.communication.balance_url'));
+            $credits = $response->successful() ? $response->json('available_credits') : null;
+            return is_int($credits) && $credits >= 0 ? $credits : null;
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
     public function requireGateway(): void
     {
         if (! $this->configured()) {

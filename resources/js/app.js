@@ -1,6 +1,11 @@
 
 
 import Alpine from 'alpinejs';
+import { smsComposer } from './sms-composer';
+import { whatsappWeb } from './whatsapp-web';
+
+Alpine.data('smsComposer', smsComposer);
+Alpine.data('whatsappWeb', whatsappWeb);
 import { initAttendanceQrScanner } from './attendance-qr';
 
 const attendanceQr = document.querySelector('[data-attendance-qr]');

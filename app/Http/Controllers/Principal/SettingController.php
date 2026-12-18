@@ -3,16 +3,17 @@
 namespace App\Http\Controllers\Principal;
 
 use App\Http\Controllers\Controller;
+use App\Services\WhatsAppWebBridge;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
 class SettingController extends Controller
 {
-    public function index()
+    public function index(WhatsAppWebBridge $bridge)
     {
         // Get current logged in user's academy
         $academy = Auth::user()->academy;
-        return view('settings.academy', compact('academy'));
+        return view('settings.academy', ['academy' => $academy, 'whatsAppConfigured' => $bridge->configured()]);
     }
 
     public function update(Request $request)

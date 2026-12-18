@@ -14,6 +14,11 @@ class Student extends Model
 
     protected static function booted(): void
     {
+        static::saving(function (Student $student) {
+            if ($student->isDirty('status')) {
+                $student->status_changed_at = in_array($student->status, ['Pass out', 'Struck off'], true) ? now() : null;
+            }
+        });
         static::saved(function (Student $student) {
             if ($student->wasRecentlyCreated || $student->wasChanged(['status', 'academic_class_id', 'section_id', 'subject_group_id', 'deleted_at'])) {
                 app(\App\Services\AcademicSessions::class)->sync($student);

@@ -12,6 +12,9 @@
         <div class="portal-toolbar mb-6 no-print">
             <h1 class="portal-heading">Admission Inquiries</h1>
             <div class="portal-toolbar-actions">
+                @if(auth()->user()->can('send communication sms') && app(\App\Services\CommunicationAudience::class)->canTargetSpecialAudience(auth()->user(), 'inquiries'))
+                    <a href="{{ route('communication.index', ['audience' => 'inquiries']) }}#compose" class="portal-action portal-action-secondary px-4 py-2 text-sm">SMS pending inquiries</a>
+                @endif
                 <button type="button" onclick="previewSelected()" class="portal-action portal-action-secondary font-medium px-4 py-2 text-sm transition">
                     Preview Selected for Print
                 </button>

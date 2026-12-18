@@ -92,6 +92,12 @@ result SMS, and (when present) fee reminders still use their existing workflows.
    characters and may cost multiple provider segments. Only contact audiences
    authorized by academy policy to receive these messages.
 
+### WhatsApp from your own number
+
+Open **Academy Setup → Settings → Academy WhatsApp** to link the academy’s
+default WhatsApp number by QR. Send a direct message from
+**Communication → WhatsApp**. See the [WhatsApp setup guide](docs/whatsapp.md).
+
 ### SMS gateway integration
 
 SMS is off until `COMMUNICATION_SMS_URL` and `COMMUNICATION_SMS_TOKEN` are set.
@@ -170,6 +176,20 @@ Use only in a local test environment, after enabling ATTENDANCE_FACE_PILOT=true 
 
 The same signed-in coordinator must use the same browser, device, section and ERP URL to reuse references. Encrypted references stay in that browser and expire for use after 30 days; expired or out-of-section references are removed when the local list is read. Use the Remove or Clear controls (or clear the site's browser data) for immediate deletion. No camera frames or face reference are sent to the server. Only the confirmed student ID is sent; no enrollment migration is required. Use standard attendance when a match is absent, ambiguous, or unsuitable.
 
+
+### WhatsApp test queue
+
+With Meta test credentials configured locally, run `php artisan whatsapp:test --queue`
+and confirm the single verified test recipient. In a separate terminal run:
+
+```sh
+php artisan queue:work database --queue=communication-whatsapp-test --timeout=20
+```
+
+The database queue and cache tables must already exist. The test worker spaces API
+attempts by at least 15 seconds, pauses the pilot after a provider rate-limit
+response, and does not automatically resend an uncertain attempt. This is not
+a parent broadcast queue. No token or recipient is stored in its job payload.
 
 ### Before a live pilot
 

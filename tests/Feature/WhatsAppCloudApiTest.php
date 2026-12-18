@@ -2,13 +2,18 @@
 
 namespace Tests\Feature;
 
+use App\Services\DeliverWhatsAppTest;
 use App\Services\WhatsAppCloudApi;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 final class WhatsAppCloudApiTest extends TestCase
 {
+    use RefreshDatabase;
+
     private const URL = 'https://graph.facebook.com/v27.0/555000000001/messages';
 
     protected function setUp(): void
@@ -50,6 +55,58 @@ final class WhatsAppCloudApiTest extends TestCase
             && $request->hasHeader('Authorization', 'Bearer fake-token')
             && $request['to'] === '15550100123' && $request['type'] === 'template'
             && $request['template'] === ['name' => 'hello_world', 'language' => ['code' => 'en_US']]);
+    }
+
+    public function test_confirmed_queue_stores_one_job_without_contacting_meta_or_storing_credentials(): void
+    {
+        Http::fake();
+        $this->artisan('whatsapp:test', ['--queue' => true])
+            ->expectsConfirmation('Send one approved test template to your opted-in test number ending in 0123?', 'yes')
+            ->expectsOutput('One WhatsApp test queued. Nothing sent by this command.')
+            ->assertSuccessful();
+
+        $this->assertDatabaseCount('jobs', 1);
+        $row = DB::table('jobs')->first();
+        $this->assertSame(DeliverWhatsAppTest::QUEUE, $row->queue);
+        $this->assertStringNotContainsString('15550100123', $row->payload);
+        $this->assertStringNotContainsString('fake-token', $row->payload);
+        Http::assertNothingSent();
+    }
+
+    public function test_queued_attempts_are_spaced_and_replayed_jobs_do_not_resend(): void
+    {
+        Http::fake([self::URL => Http::response(['messages' => [['id' => 'wamid.fake']]])]);
+        $api = app(WhatsAppCloudApi::class);
+        $first = (new DeliverWhatsAppTest($api->testSettingsFingerprint()))->withFakeQueueInteractions();
+        $second = (new DeliverWhatsAppTest($api->testSettingsFingerprint()))->withFakeQueueInteractions();
+        $first->handle($api);
+        $second->handle($api);
+        $second->assertReleased(DeliverWhatsAppTest::INTERVAL_SECONDS);
+        Http::assertSentCount(1);
+
+        $this->travel(DeliverWhatsAppTest::INTERVAL_SECONDS + 1)->seconds();
+        $first->handle($api);
+        $second->handle($api);
+        Http::assertSentCount(2);
+
+        $third = new DeliverWhatsAppTest($api->testSettingsFingerprint());
+        config(['services.whatsapp.test_recipient' => '15550100456']);
+        $third->handle($api);
+        Http::assertSentCount(2);
+    }
+
+    public function test_queue_pauses_on_meta_rate_limit_and_does_not_retry_the_attempt(): void
+    {
+        Http::fake([self::URL => Http::response(['error' => ['code' => 130429]], 400)]);
+        $api = app(WhatsAppCloudApi::class);
+        $first = (new DeliverWhatsAppTest($api->testSettingsFingerprint()))->withFakeQueueInteractions();
+        $second = (new DeliverWhatsAppTest($api->testSettingsFingerprint()))->withFakeQueueInteractions();
+        $first->handle($api);
+        $this->travel(30)->seconds();
+        $first->handle($api);
+        $second->handle($api);
+        $second->assertReleased(DeliverWhatsAppTest::INTERVAL_SECONDS);
+        Http::assertSentCount(1);
     }
 
     public function test_timeout_is_unknown_and_is_not_retried(): void

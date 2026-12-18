@@ -41,9 +41,16 @@ return [
 
     'communication' => [
         'url' => env('COMMUNICATION_SMS_URL'),
+        'balance_url' => env('COMMUNICATION_SMS_BALANCE_URL'),
+        'balance_academy_id' => env('COMMUNICATION_SMS_BALANCE_ACADEMY_ID'),
         'token' => env('COMMUNICATION_SMS_TOKEN'),
         'webhook_secret' => env('COMMUNICATION_WEBHOOK_SECRET'),
         'queue_connection' => env('COMMUNICATION_QUEUE_CONNECTION', 'database'),
+    ],
+
+    'whatsapp_bridge' => [
+        'port' => env('WHATSAPP_BRIDGE_PORT', 3091),
+        'token' => env('WHATSAPP_BRIDGE_TOKEN'),
     ],
 
     'whatsapp' => [

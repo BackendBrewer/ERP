@@ -9,6 +9,8 @@
 
         <h1 class="portal-heading">Academy Settings & Location</h1>
 
+        @include('settings.whatsapp')
+
         <form action="{{ route('settings.academy.update') }}" method="POST" class="space-y-6">
             @csrf
             @method('PUT')

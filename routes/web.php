@@ -27,7 +27,9 @@ use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\StudentCardVerificationController;
 use App\Http\Controllers\TeacherActionController;
 use App\Http\Controllers\WhatsAppSandboxController;
+use App\Http\Controllers\WhatsAppWebController;
 use App\Http\Middleware\EnsureAcademyAttendanceAccess;
+use App\Http\Middleware\RequireLocalWhatsApp;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -64,14 +66,23 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::middleware('academy')->prefix('communication')->name('communication.')->group(function () {
         Route::get('/', [CommunicationController::class, 'index'])->name('index');
         Route::get('/whatsapp/sandbox', WhatsAppSandboxController::class)->middleware('can:send sms')->name('whatsapp.sandbox');
-        Route::post('/whatsapp/sandbox', WhatsAppSandboxController::class)->middleware(['can:send sms', 'throttle:20,1'])->name('whatsapp.sandbox.run');
+        Route::post('/whatsapp/sandbox', WhatsAppSandboxController::class)->middleware(['can:send sms', 'throttle:20,1,comm-sandbox'])->name('whatsapp.sandbox.run');
+        Route::middleware([RequireLocalWhatsApp::class, 'can:send sms'])->prefix('whatsapp/web')->name('whatsapp.web.')->group(function () {
+            Route::get('/', [WhatsAppWebController::class, 'index'])->name('index');
+            Route::get('/status', [WhatsAppWebController::class, 'senderStatus'])->middleware('throttle:45,1,whatsapp-web-status')->name('status');
+            Route::post('/send', [WhatsAppWebController::class, 'send'])->middleware('throttle:10,1,whatsapp-web-send')->name('send');
+        });
         Route::post('/notices/{notice}/read', [CommunicationController::class, 'read'])->whereNumber('notice')->name('read');
-        Route::get('/preview', [CommunicationController::class, 'showPreview'])->middleware('throttle:30,1')->name('preview.show');
-        Route::post('/preview', [CommunicationController::class, 'preview'])->middleware('throttle:20,1')->block(10, 10)->name('preview');
-        Route::post('/confirm', [CommunicationController::class, 'confirm'])->middleware('throttle:8,1')->block(10, 10)->name('confirm');
+        Route::get('/preview', [CommunicationController::class, 'showPreview'])->middleware('throttle:30,1,comm-preview-read')->name('preview.show');
+        Route::post('/preview', [CommunicationController::class, 'preview'])->middleware('throttle:20,1,comm-preview-write')->block(10, 10)->name('preview');
+        Route::post('/confirm', [CommunicationController::class, 'confirm'])->middleware('throttle:8,1,comm-confirm')->block(10, 10)->name('confirm');
+        Route::get('/sms/example-sheet', [CommunicationController::class, 'sample'])->name('sheet.sample');
+        Route::get('/sms/roster', [CommunicationController::class, 'roster'])->middleware('throttle:60,1,comm-roster')->name('sms.roster');
+        Route::get('/sms/reports/{mode}', [CommunicationController::class, 'smsReport'])->whereIn('mode', ['summary', 'details'])->middleware('throttle:30,1,comm-report')->name('sms.report');
+        Route::get('/sms/balance', [CommunicationController::class, 'balance'])->middleware('throttle:8,1,comm-balance')->name('sms.balance');
         Route::get('/history', [CommunicationController::class, 'history'])->name('history');
         Route::get('/history/{campaign}', [CommunicationController::class, 'show'])->whereNumber('campaign')->name('show');
-        Route::post('/history/{campaign}/{recipient}/retry', [CommunicationController::class, 'retry'])->whereNumber(['campaign', 'recipient'])->middleware('throttle:10,1')->name('retry');
+        Route::post('/history/{campaign}/{recipient}/retry', [CommunicationController::class, 'retry'])->whereNumber(['campaign', 'recipient'])->middleware('throttle:10,1,comm-retry')->name('retry');
         Route::post('/templates', [CommunicationController::class, 'saveTemplate'])->name('templates.store');
         Route::put('/templates/{template}', [CommunicationController::class, 'saveTemplate'])->whereNumber('template')->name('templates.update');
     });
@@ -293,6 +304,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::middleware(['academy', 'role_or_permission:Principal|Vice Principal|manage settings'])->group(function () {
         Route::get('/settings/academy', [SettingController::class, 'index'])->name('settings.academy');
         Route::put('/settings/academy', [SettingController::class, 'update'])->name('settings.academy.update');
+        Route::middleware(RequireLocalWhatsApp::class)->prefix('settings/academy/whatsapp')->name('settings.academy.whatsapp.')->group(function () {
+            Route::get('/status', [WhatsAppWebController::class, 'status'])->middleware('throttle:45,1,whatsapp-settings-status')->name('status');
+            Route::post('/connect', [WhatsAppWebController::class, 'connect'])->middleware('throttle:6,1,whatsapp-settings-connect')->name('connect');
+            Route::post('/disconnect', [WhatsAppWebController::class, 'disconnect'])->middleware('throttle:6,1,whatsapp-settings-disconnect')->name('disconnect');
+        });
     });
 });
 
